@@ -1,0 +1,178 @@
+{
+  "items": [
+    {
+      "name": "@anthropic-ai/sdk",
+      "kind": "library",
+      "ecosystem": "npm",
+      "version": "1.21.0",
+      "purpose": "Streams Claude Haiku 5.5 replies for each caller turn",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287437318,
+        "version": "1.21.0",
+        "latest": "1.21.0",
+        "licence": "Apache-2.0",
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "@fastify/formbody",
+      "kind": "library",
+      "ecosystem": "npm",
+      "version": "9.0.2",
+      "purpose": "Parses Twilio's form-encoded webhook requests",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287440603,
+        "version": "9.0.2",
+        "latest": "9.0.2",
+        "licence": "MIT",
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "@fastify/websocket",
+      "kind": "library",
+      "ecosystem": "npm",
+      "version": "11.3.8",
+      "purpose": "WebSocket endpoint that Conversation Relay connects to",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287439505,
+        "version": "11.3.8",
+        "latest": "11.3.8",
+        "licence": "MIT",
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "Anthropic API",
+      "kind": "service",
+      "purpose": "Claude Haiku 5.5 voice model; Sonnet 5.5 background worker later",
+      "url": "https://platform.claude.com",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287442804,
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "fastify",
+      "kind": "library",
+      "ecosystem": "npm",
+      "version": "5.12.9",
+      "purpose": "HTTP server for the Twilio webhook and health check",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287438403,
+        "version": "5.12.9",
+        "latest": "5.12.9",
+        "licence": "MIT",
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "ngrok",
+      "kind": "tool",
+      "purpose": "Public HTTPS tunnel to the local container during development",
+      "url": "https://ngrok.com",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287443653,
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "Twilio Conversation Relay",
+      "kind": "service",
+      "purpose": "Phone number, speech recognition, ElevenLabs voice and interruptions",
+      "url": "https://www.twilio.com/docs/voice/conversationrelay",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287441751,
+        "reasons": [],
+        "advisories": []
+      }
+    }
+  ],
+  "checked": [
+    {
+      "name": "ngrok",
+      "source": "stack",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287443653,
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "Anthropic API",
+      "source": "stack",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287442804,
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "Twilio Conversation Relay",
+      "source": "stack",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287441751,
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "@fastify/formbody",
+      "ecosystem": "npm",
+      "source": "stack",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287440603,
+        "version": "9.0.2",
+        "latest": "9.0.2",
+        "licence": "MIT",
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "@fastify/websocket",
+      "ecosystem": "npm",
+      "source": "stack",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287439505,
+        "version": "11.3.8",
+        "latest": "11.3.8",
+        "licence": "MIT",
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "fastify",
+      "ecosystem": "npm",
+      "source": "stack",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797287438403,
+        "version": "5.12.9",
+        "latest": "5.12.9",
+        "licence": "MIT",
+        "reasons": [],
+        "advisories": []
+      }
+    }
+  ]
+}

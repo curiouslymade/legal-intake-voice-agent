@@ -1,0 +1,28 @@
+# Local development.
+#   docker compose up --build                     app only, on http://localhost:8080
+#   docker compose --profile tunnel up --build    app + ngrok on your fixed PUBLIC_DOMAIN
+services:
+  app:
+    build: .
+    image: legal-intake-voice:dev
+    env_file:
+      - path: .env
+        required: false
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - app-data:/data
+    restart: unless-stopped
+
+  tunnel:
+    image: ngrok/ngrok:latest
+    profiles: ["tunnel"]
+    command: ["http", "app:8080", "--url", "${PUBLIC_DOMAIN:-}"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    depends_on:
+      - app
+    restart: unless-stopped
+
+volumes:
+  app-data:

@@ -1,0 +1,159 @@
+import { pathToFileURL } from "node:url";
+import Fastify from "fastify";
+import fastifyFormBody from "@fastify/formbody";
+import fastifyWs from "@fastify/websocket";
+import Anthropic from "@anthropic-ai/sdk";
+import { loadConfig } from "./config.js";
+import { buildTwiml } from "./twiml.js";
+import { createWsToken, validateTwilioSignature, verifyWsToken } from "./security.js";
+import { CallSession } from "./voice-agent.js";
+
+// Refuse a WebSocket: send the close frame, then drop the connection if the
+// client never completes the close handshake.
+function rejectSocket(socket) {
+  socket.close(1008, "Unauthorised");
+  setTimeout(() => socket.terminate(), 1000).unref();
+}
+
+const maskNumber = (number = "") => (number.length > 4 ? `***${number.slice(-4)}` : number);
+
+export async function buildServer({ config, anthropic, logger = true }) {
+  const app = Fastify({ logger });
+  await app.register(fastifyFormBody);
+  await app.register(fastifyWs);
+
+  const sessions = new Map();
+
+  app.get("/health", { logLevel: "warn" }, async () => ({ status: "ok", activeCalls: sessions.size }));
+
+  // Twilio calls this when a call comes in. It answers with TwiML that connects
+  // the call to Conversation Relay, which then opens the WebSocket below.
+  app.route({
+    method: ["GET", "POST"],
+    url: "/twiml",
+    handler: async (request, reply) => {
+      const params = request.method === "POST" ? (request.body ?? {}) : {};
+      if (!config.insecureDevMode) {
+        const valid = validateTwilioSignature({
+          authToken: config.twilioAuthToken,
+          url: `https://${config.publicDomain}${request.url}`,
+          params,
+          signature: request.headers["x-twilio-signature"],
+        });
+        if (!valid) {
+          request.log.warn("rejected /twiml: invalid Twilio signature");
+          return reply.code(403).send("Forbidden");
+        }
+      }
+      const callSid = params.CallSid ?? request.query.CallSid ?? "";
+      const token = config.wsTokenSecret && callSid ? createWsToken(config.wsTokenSecret, callSid) : "";
+      return reply.type("text/xml").send(buildTwiml(config, token));
+    },
+  });
+
+  app.register(async (scope) => {
+    scope.get("/ws", { websocket: true }, (socket, request) => {
+      let expectedCallSid = null;
+      if (!config.insecureDevMode) {
+        expectedCallSid = verifyWsToken(config.wsTokenSecret, request.query.token);
+        if (!expectedCallSid) {
+          request.log.warn("rejected /ws: missing or invalid token");
+          rejectSocket(socket);
+          return;
+        }
+      }
+
+      let session = null;
+      const send = (message) => {
+        if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
+      };
+
+      socket.on("message", (raw) => {
+        let message;
+        try {
+          message = JSON.parse(raw.toString());
+        } catch {
+          request.log.warn("ignored a WebSocket message that is not JSON");
+          return;
+        }
+
+        switch (message.type) {
+          case "setup":
+            if (expectedCallSid && message.callSid !== expectedCallSid) {
+              request.log.warn("rejected /ws: call SID does not match token");
+              rejectSocket(socket);
+              return;
+            }
+            session = new CallSession({
+              callSid: message.callSid,
+              from: message.from,
+              send,
+              anthropic,
+              config,
+              log: request.log,
+            });
+            sessions.set(message.callSid, session);
+            request.log.info({ callSid: message.callSid, from: maskNumber(message.from) }, "call connected");
+            break;
+          case "prompt":
+            if (!session) return;
+            session.handlePrompt(message.voicePrompt).catch((err) => {
+              request.log.error({ err, callSid: session.callSid }, "turn failed");
+            });
+            break;
+          case "interrupt":
+            session?.handleInterrupt(message.utteranceUntilInterrupt);
+            break;
+          case "error":
+            request.log.warn({ description: message.description }, "Conversation Relay reported an error");
+            break;
+          default:
+            request.log.debug({ type: message.type }, "unhandled Conversation Relay message");
+        }
+      });
+
+      socket.on("close", () => {
+        if (!session) return;
+        session.close();
+        sessions.delete(session.callSid);
+        request.log.info({ callSid: session.callSid }, "call ended");
+      });
+    });
+  });
+
+  return app;
+}
+
+async function main() {
+  const config = loadConfig();
+  const app = await buildServer({
+    config,
+    anthropic: new Anthropic(),
+    logger: {
+      level: config.logLevel,
+      // Log the path only: the /ws query string carries the call's token.
+      serializers: { req: (req) => ({ method: req.method, url: req.url.split("?")[0] }) },
+    },
+  });
+  if (config.insecureDevMode) {
+    app.log.warn("INSECURE_DEV_MODE is on: Twilio signatures and WebSocket tokens are not checked");
+  }
+
+  const shutdown = async (signal) => {
+    app.log.info({ signal }, "shutting down");
+    await app.close();
+    process.exit(0);
+  };
+  process.on("SIGTERM", shutdown);
+  process.on("SIGINT", shutdown);
+
+  await app.listen({ host: "0.0.0.0", port: config.port });
+  app.log.info(`Twilio webhook: https://${config.publicDomain}/twiml`);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main().catch((err) => {
+    console.error(err.message);
+    process.exit(1);
+  });
+}
