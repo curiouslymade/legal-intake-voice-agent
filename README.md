@@ -4,7 +4,13 @@ A phone line for a law firm's new enquiries. The caller tells their story; the a
 
 All names and data are fictitious. The agent gives no legal advice.
 
-**Status:** first working call. The plan, architecture and timeline are in [PLAN.md](PLAN.md).
+**Status:** first working call in progress.
+
+| Document | What's in it |
+|---|---|
+| [docs/OVERVIEW.md](docs/OVERVIEW.md) | **Start here.** Living overview: status, architecture, how a call works, code map, decisions log, development log |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How we work: issues, branches, pull requests, definition of done, secrets |
+| [PLAN.md](PLAN.md) | Plan, timeline and hackathon rules checklist |
 
 ## How it works
 

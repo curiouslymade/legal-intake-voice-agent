@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  docker:
+    name: Docker image builds and starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t legal-intake-voice:ci .
+      - name: Container passes its health check
+        run: |
+          docker run -d --name ci -p 8080:8080 \
+            -e ANTHROPIC_API_KEY=ci-placeholder -e PUBLIC_DOMAIN=ci.example \
+            -e TWILIO_AUTH_TOKEN=ci-placeholder -e WS_TOKEN_SECRET=ci-placeholder \
+            legal-intake-voice:ci
+          for i in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:8080/health && exit 0
+            sleep 1
+          done
+          docker logs ci
+          exit 1
