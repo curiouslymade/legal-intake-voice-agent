@@ -45,6 +45,8 @@ export const testConfig = {
   insecureDevMode: false,
   twilioAuthToken: "twilio-token",
   wsTokenSecret: "ws-secret",
+  dataDir: "",
+  inboxPassword: "inbox-password",
   firmName: "Example Legal",
   language: "en-GB",
   ttsProvider: "ElevenLabs",
@@ -54,3 +56,34 @@ export const testConfig = {
   voiceEffort: "low",
   voiceThinking: "disabled",
 };
+
+export const toolTurn = (name, input, text) => ({
+  stop_reason: "tool_use",
+  content: [...(text ? [{ type: "text", text }] : []), { type: "tool_use", id: `tool_${name}`, name, input }],
+});
+
+// A complete employment instruction. All names are fictitious.
+export const instructionInput = (changes = {}) => ({
+  work_type: "employment",
+  caller_name: "Chloe Evans",
+  caller_phone: "07700900123",
+  caller_email: "chloe.evans@example.com",
+  client_type: "individual",
+  other_parties: ["Redfern Retail Ltd"],
+  matter_summary: "Chloe was dismissed on 30 October 2026 for absence after an accident.",
+  answers: [
+    ["EMP-01", "Employee"],
+    ["EMP-02", "Redfern Retail Ltd, about 400 staff"],
+    ["EMP-03", "Store supervisor, from June 2023"],
+    ["EMP-04", "Dismissed 30 October 2026"],
+    ["EMP-05", "Dismissal"],
+    ["EMP-06", "30 October 2026"],
+    ["EMP-07", "No"],
+    ["EMP-10", "No offer"],
+    ["EMP-14", "unknown"],
+  ].map(([id, answer]) => ({ id, answer })),
+  key_dates: [{ event: "Dismissal", date: "2026-10-30" }],
+  urgency: "urgent",
+  urgency_reason: "Dismissed 30 October 2026",
+  ...changes,
+});

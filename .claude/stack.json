@@ -113,6 +113,20 @@
       }
     },
     {
+      "name": "SQLite (node:sqlite)",
+      "kind": "tool",
+      "purpose": "Stores instructions in one file on the /data volume, through the module built into Node.js",
+      "url": "https://nodejs.org/api/sqlite.html",
+      "check": {
+        "status": "unverified",
+        "checkedAt": 1797370607089,
+        "reasons": [
+          "nodejs.org is not a vendor the kit knows, and does not carry the name \"SQLite (node:sqlite)\""
+        ],
+        "advisories": []
+      }
+    },
+    {
       "name": "Twilio Conversation Relay",
       "kind": "service",
       "purpose": "Phone number, speech recognition, ElevenLabs voice and interruptions",
@@ -126,6 +140,18 @@
     }
   ],
   "checked": [
+    {
+      "name": "SQLite (node:sqlite)",
+      "source": "stack",
+      "check": {
+        "status": "unverified",
+        "checkedAt": 1797370607089,
+        "reasons": [
+          "nodejs.org is not a vendor the kit knows, and does not carry the name \"SQLite (node:sqlite)\""
+        ],
+        "advisories": []
+      }
+    },
     {
       "name": "Node.js",
       "source": "stack",

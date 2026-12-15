@@ -2,14 +2,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildServer } from "../src/server.js";
 import { computeTwilioSignature, createWsToken } from "../src/security.js";
+import { openStore } from "../src/store.js";
 import { endTurn, fakeAnthropic, testConfig, textEvents } from "./helpers.js";
 
 const callParams = { CallSid: "CA42", From: "+15551234567", To: "+15557654321" };
 
-async function newServer(steps = [{ events: textEvents("Hello."), final: endTurn("Hello.") }]) {
-  const app = await buildServer({ config: testConfig, anthropic: fakeAnthropic(steps), logger: false });
+async function newServer(steps = [{ events: textEvents("Hello."), final: endTurn("Hello.") }], config = {}) {
+  const store = openStore();
+  const app = await buildServer({ config: { ...testConfig, ...config }, anthropic: fakeAnthropic(steps), store, logger: false });
+  app.addHook("onClose", async () => store.close());
   await app.ready();
-  return app;
+  return Object.assign(app, { store });
 }
 
 function signedTwimlRequest(params = callParams) {

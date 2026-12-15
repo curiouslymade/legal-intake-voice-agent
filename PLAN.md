@@ -264,7 +264,7 @@ Write the script first. Record logged in. Cut dead air. No music unless royalty-
 2. Does Twilio Conversation Memory work with Conversation Relay, and is it worth using over our own store?
 3. Are ElevenLabs and Deepgram usage billed through Twilio credits? (Check Twilio pricing.)
 4. ~~Project name.~~ Decided 15 December: Twilio Hackathon.
-5. Persistence choice (SQLite or Postgres) and graph rendering library: check packages before installing.
+5. Persistence: SQLite, decided 15 December. Graph rendering library: check packages before installing.
 
 ## 12. Actions this week
 

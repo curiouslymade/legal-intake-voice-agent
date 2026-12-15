@@ -12,7 +12,8 @@ The system has these parts:
 - **The app** is one Node.js server in one Docker container. Twilio calls its `/twiml` webhook at the start of each call. Conversation Relay then connects to its `/ws` WebSocket.
 - **System 1** is Claude Haiku 5.5. It streams a reply to each caller turn.
 - **System 2** is Claude Sonnet 5.5. It works in the background on extraction, the call graph and risk checks. It is not built yet.
-- **The store** keeps data in the `/data` volume, by caller number. It is not built yet.
+- **The store** is one SQLite file, `intake.db`, in the `/data` volume. It uses the SQLite module of Node.js.
+- **The team inboxes** at `/inbox` show the instructions for each team. They need a password.
 
 `docs/OVERVIEW.md` gives the full architecture, the call flow and the status of each part.
 
@@ -20,7 +21,7 @@ The system has these parts:
 
 Install these items on the computer before you start. The Project Kit pane (`.claude/stack.json`) shows the full list, with checks.
 
-- Node.js 22 or later. The container uses Node.js 24.
+- Node.js 22.13 or later. The container uses Node.js 24.
 - Docker Engine with Docker Compose. On Windows, use Docker Engine in WSL2 (Ubuntu), or Docker Desktop.
 - Git, and access to the GitHub repository `curiouslymade/legal-intake-voice-agent`.
 
@@ -49,6 +50,30 @@ You also need these accounts:
 
 ## Run
 
+### Try a call without a phone
+
+The simulator runs the same agent as a real call. You type the words of the caller. It needs only `ANTHROPIC_API_KEY`, and each call uses a small amount of API credit.
+
+1. Enter your `ANTHROPIC_API_KEY` in `.env`.
+2. Start the simulator: `npm run simulate`
+3. Type what the caller says, then press Enter.
+4. To interrupt the agent, type `/cut` and the words that you heard. Then type what you say next.
+5. To hang up, type `/quit`.
+
+`docs/TEST-CALLS.md` has callers and stories to use.
+
+### See the team inboxes
+
+1. Set `INBOX_PASSWORD` in `.env`.
+2. If you do not have Twilio credentials yet, set `INSECURE_DEV_MODE=true`.
+3. Start the server: `npm start`
+4. Open `http://localhost:8080/inbox`.
+5. Sign in with any user name and the password.
+
+The page updates when a new instruction arrives. `npm run simulate` and `npm start` use the same `./data` folder, so simulated calls also show there. The Docker app uses its own volume.
+
+### Take real calls
+
 To run the app and the tunnel in Docker:
 
 1. Start the containers: `docker compose --profile tunnel up --build`
@@ -58,7 +83,7 @@ To run the app and the tunnel in Docker:
 To run the app without Docker:
 
 1. Start the server: `npm start`
-2. Start a tunnel to port 8080 on your reserved ngrok domain.
+2. Start a tunnel to the port in `PORT` on your reserved ngrok domain.
 3. Call your Twilio number.
 
 To try the server before you have Twilio credentials:
@@ -93,6 +118,8 @@ The hosting provider is not chosen yet. See the open questions in `docs/OVERVIEW
 | Problem | Fix |
 |---|---|
 | The server stops at start with a message about a missing variable. | Enter a value for that variable in `.env`. |
+| The port is already in use. | Set `PORT` in `.env` to a free port, for example 8090. Use that port in each local address. |
+| `/inbox` returns 404. | Set `INBOX_PASSWORD` in `.env`, then start the server again. |
 | `/twiml` returns 403. | Make sure that `TWILIO_AUTH_TOKEN` is correct and that `PUBLIC_DOMAIN` matches the webhook URL. |
 | The call connects, then the agent says that it has trouble. | Check the logs for an Anthropic error. Make sure that `ANTHROPIC_API_KEY` is correct. |
 | `docker` is not found in PowerShell on Windows. | Run Docker commands in Ubuntu: `wsl -d Ubuntu -- bash -lc "docker compose up --build"` |

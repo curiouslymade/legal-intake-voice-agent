@@ -31,15 +31,17 @@ Legend: ✅ built and tested · 🔨 in progress · ⬜ planned · ✂️ cut
 |---|---|---|---|
 | Twilio webhook (`/twiml`) with signature check | ✅ | | Returns Conversation Relay TwiML |
 | Per-call WebSocket token | ✅ | | `/ws` refuses connections without one |
-| System 1: Haiku 5.5 streaming replies | ✅ | | Interim prompt only |
+| System 1: Haiku 5.5 streaming replies | ✅ | | Full intake prompt. Not yet tried on the real model |
 | Interruption handling | ✅ | | Stops generation; tells the model what the caller heard |
 | Fallback and refusal lines | ✅ | | Agent never goes silent on an error |
 | Docker image and Compose (with ngrok) | ✅ | | Smoke-tested in a container |
 | First real phone call | ⬜ | | Waiting for Twilio upgrade and number |
 | Hosted deployment | ⬜ | | Host not chosen yet |
-| Call flow: consent → story → matters → wrap-up | ⬜ | | Week 2 |
-| Questionnaires, persona and guardrails | ⬜ | | From the November 2026 project |
-| `submit_instruction` tool and team inboxes | ⬜ | | Week 2 |
+| Call flow: notice → story → matters → details → questions → wrap-up | 🔨 | | Built. Needs test calls with the real model |
+| Questionnaires, persona and guardrails | 🔨 | | Four practice areas plus other. Needs test calls |
+| `submit_instruction` tool and team inboxes | ✅ | | Required answers checked in code. `/inbox` needs a password |
+| Agent ends the call | 🔨 | | Built. The wait for the goodbye is an estimate. Check it on a live call |
+| Text simulator (`npm run simulate`) | ✅ | | Same session, prompt and tools as a real call |
 | System 2: Sonnet 5.5 background worker | ⬜ | | Week 3 |
 | Tell it once (answers filled from the story) | ⬜ | | Week 3 |
 | Per-call knowledge graph | ⬜ | | Week 3 |
@@ -64,8 +66,10 @@ flowchart LR
     Twilio --> CR[Conversation Relay<br/>Deepgram STT · ElevenLabs voice]
     CR <-->|/ws text messages| Server
     subgraph Server[Server: Node 24 + Fastify, in Docker]
-        Session[CallSession<br/>Haiku 5.5, streaming]
+        Session[CallSession<br/>Haiku 5.5, streaming] -->|submit_instruction| Store[(SQLite<br/>/data/intake.db)]
+        Store --> Inbox[Team inboxes<br/>/inbox]
     end
+    Sim[Text simulator] --> Session
     Session <-->|Messages API| Anthropic[Anthropic API]
 ```
 
@@ -103,7 +107,11 @@ As implemented today:
 5. Each finished caller utterance arrives as a `prompt` message. `CallSession` sends the history to Haiku 5.5 and streams each text chunk back as a `text` message (`last: false`), then sends `last: true`.
 6. If the caller talks over the agent, Conversation Relay sends `interrupt` with `utteranceUntilInterrupt`. The server stops the model stream. On the caller's next turn, it adds a note saying which words the caller actually heard. Earlier turns are never edited, so the prompt cache stays valid.
 7. If the model request fails or the model refuses, the agent speaks a fixed fallback line and the call continues.
-8. When the WebSocket closes, the session is cleaned up.
+8. When the caller confirms the summary of a matter, Haiku calls `submit_instruction`. The code checks the form. If a required answer is missing, the model gets the question IDs back and asks for them. "unknown" and "declined" are valid answers.
+9. The instruction is saved, one for each matter on a call. A second submission for the same matter replaces the first. The code picks the team. It also marks the matter urgent if a future date is within 92 days.
+10. After the goodbye, Haiku calls `end_call`. The server waits for about the length of the goodbye, then sends `end`. If the caller speaks first, the call stays open.
+11. A new caller message waits for the stopped turn to finish. So a tool call always has its result in the history before the next message.
+12. When the WebSocket closes, the session is cleaned up.
 
 ### Conversation Relay messages we handle
 
@@ -114,6 +122,7 @@ As implemented today:
 | In | `interrupt` | Stop the turn; remember what the caller heard |
 | In | `error` | Log it |
 | Out | `text` | Stream reply tokens; `last: true` ends the turn |
+| Out | `end` | Hang up after the goodbye |
 
 ---
 
@@ -121,9 +130,14 @@ As implemented today:
 
 | Path | Purpose |
 |---|---|
-| `src/server.js` | Fastify app: `/health`, `/twiml`, `/ws`. Entry point |
+| `src/server.js` | Fastify app: `/health`, `/twiml`, `/ws`, `/inbox`. Entry point |
 | `src/voice-agent.js` | `CallSession`: one live call. Streaming, interruptions, tool loop, fallbacks |
-| `src/prompts.js` | Welcome greeting and the voice system prompt (interim) |
+| `src/prompts.js` | Welcome greeting, the voice system prompt (same for every call) and the context of each call |
+| `src/questionnaires.js` | Practice areas, teams and questions. The prompt, form checks and inbox all read from here |
+| `src/tools.js` | `submit_instruction` and `end_call`, with the form checks |
+| `src/store.js` | SQLite store for instructions |
+| `src/inbox.js` | Team inboxes page and its sign-in |
+| `src/simulator.js` | Typed calls in the terminal |
 | `src/twiml.js` | Builds the Conversation Relay TwiML |
 | `src/security.js` | Twilio signature check; per-call WebSocket tokens |
 | `src/config.js` | Reads and checks environment variables |
@@ -143,7 +157,7 @@ All settings are environment variables. [`.env.example`](../.env.example) lists 
 | Voice model | `claude-haiku-5-5` | Fastest current model; speaks every turn |
 | Effort | `low` | Shorter time to first word |
 | Thinking | `disabled` | No silent pause before speech |
-| Max output | 1,024 tokens | Voice replies are short |
+| Max output | 4,096 tokens | Room for a full instruction form. Spoken replies are short |
 | Language | `en-GB` | British English recognition and voice |
 | Voice | ElevenLabs `Fahco4VZzobUeiPqni1S` | Twilio's default en-GB ElevenLabs voice. To be chosen properly |
 | Transcription | Deepgram | Conversation Relay default |
@@ -184,6 +198,11 @@ Newest first. Add a row whenever we choose between real options. Never delete ro
 
 | Date | Decision | Why | Rejected |
 |---|---|---|---|
+| 15 Dec 2026 | One prompt holds the whole call flow | Callers jump between matters; one cached prompt is fast and simple | A separate prompt for each stage, as in November |
+| 15 Dec 2026 | Code checks each instruction, picks the team and catches close dates | The model can miss a question; the code cannot | Trusting the form as the model fills it |
+| 15 Dec 2026 | Callers hear the AI and transcript notice, then carry on if they are happy to | The story starts in the first reply | A separate yes or no question first |
+| 15 Dec 2026 | SQLite through the Node.js built-in module | No new package or server; fits one instance and one volume. Node.js still marks it experimental | Postgres; JSON files |
+| 15 Dec 2026 | Inboxes need a password and are off without one | They hold callers' details on a public host | An open page |
 | 15 Dec 2026 | Project name is Twilio Hackathon; repo name unchanged | Working name; renaming the repo breaks links | |
 | 15 Dec 2026 | Fresh build, November prototype used as a guide only | Clean code designed for Conversation Relay | Porting the Python prototype |
 | 14 Dec 2026 | Repo private until shortly before submission | Rules only require public at submission | Public from day one |

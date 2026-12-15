@@ -1,26 +1,31 @@
 // Reads all settings from environment variables. Nothing secret lives in the image.
 
-const REQUIRED = ["ANTHROPIC_API_KEY", "PUBLIC_DOMAIN"];
+const REQUIRED = ["ANTHROPIC_API_KEY"];
+const CALLS = ["PUBLIC_DOMAIN"];
 const SECURITY = ["TWILIO_AUTH_TOKEN", "WS_TOKEN_SECRET"];
 
-export function loadConfig(env = process.env) {
+// The simulator takes no phone calls, so it passes forCalls: false and needs
+// only the Anthropic key.
+export function loadConfig(env = process.env, { forCalls = true } = {}) {
   const insecureDevMode = env.INSECURE_DEV_MODE === "true";
-  const missing = REQUIRED.filter((name) => !env[name]);
-  if (!insecureDevMode) missing.push(...SECURITY.filter((name) => !env[name]));
+  const missing = [...REQUIRED, ...(forCalls ? CALLS : [])].filter((name) => !env[name]);
+  if (forCalls && !insecureDevMode) missing.push(...SECURITY.filter((name) => !env[name]));
   if (missing.length) {
     throw new Error(
       `Missing environment variables: ${missing.join(", ")}. See .env.example.` +
-        (insecureDevMode ? "" : " (Set INSECURE_DEV_MODE=true to run locally without Twilio checks.)"),
+        (insecureDevMode || !forCalls ? "" : " (Set INSECURE_DEV_MODE=true to run locally without Twilio checks.)"),
     );
   }
 
   return {
     port: Number(env.PORT ?? 8080),
     logLevel: env.LOG_LEVEL ?? "info",
-    publicDomain: env.PUBLIC_DOMAIN.replace(/^https?:\/\//, "").replace(/\/$/, ""),
+    publicDomain: (env.PUBLIC_DOMAIN ?? "").replace(/^https?:\/\//, "").replace(/\/$/, ""),
     insecureDevMode,
     twilioAuthToken: insecureDevMode ? "" : env.TWILIO_AUTH_TOKEN,
     wsTokenSecret: insecureDevMode ? "" : env.WS_TOKEN_SECRET,
+    dataDir: env.DATA_DIR || "./data",
+    inboxPassword: env.INBOX_PASSWORD ?? "",
     firmName: env.FIRM_NAME ?? "Example Legal",
 
     // Conversation Relay voice settings

@@ -7,6 +7,9 @@ import { loadConfig } from "./config.js";
 import { buildTwiml } from "./twiml.js";
 import { createWsToken, validateTwilioSignature, verifyWsToken } from "./security.js";
 import { CallSession } from "./voice-agent.js";
+import { openStore } from "./store.js";
+import { createIntakeTools } from "./tools.js";
+import { registerInbox } from "./inbox.js";
 
 // Refuse a WebSocket: send the close frame, then drop the connection if the
 // client never completes the close handshake.
@@ -17,12 +20,13 @@ function rejectSocket(socket) {
 
 const maskNumber = (number = "") => (number.length > 4 ? `***${number.slice(-4)}` : number);
 
-export async function buildServer({ config, anthropic, logger = true }) {
+export async function buildServer({ config, anthropic, store, logger = true }) {
   const app = Fastify({ logger });
   await app.register(fastifyFormBody);
   await app.register(fastifyWs);
 
   const sessions = new Map();
+  registerInbox(app, { config, store });
 
   app.get("/health", { logLevel: "warn" }, async () => ({ status: "ok", activeCalls: sessions.size }));
 
@@ -91,6 +95,11 @@ export async function buildServer({ config, anthropic, logger = true }) {
               anthropic,
               config,
               log: request.log,
+              tools: createIntakeTools({
+                store,
+                onSubmitted: ({ reference, team, urgent }) =>
+                  request.log.info({ callSid: message.callSid, reference, team, urgent }, "instruction recorded"),
+              }),
             });
             sessions.set(message.callSid, session);
             request.log.info({ callSid: message.callSid, from: maskNumber(message.from) }, "call connected");
@@ -126,9 +135,11 @@ export async function buildServer({ config, anthropic, logger = true }) {
 
 async function main() {
   const config = loadConfig();
+  const store = openStore(config.dataDir);
   const app = await buildServer({
     config,
     anthropic: new Anthropic(),
+    store,
     logger: {
       level: config.logLevel,
       // Log the path only: the /ws query string carries the call's token.
@@ -142,6 +153,7 @@ async function main() {
   const shutdown = async (signal) => {
     app.log.info({ signal }, "shutting down");
     await app.close();
+    store.close();
     process.exit(0);
   };
   process.on("SIGTERM", shutdown);

@@ -11,9 +11,11 @@
     {
       "title": "Call flow and instructions",
       "detail": "Questionnaires, persona and guardrails run a full call, and submit_instruction lands in a team inbox",
-      "status": "todo",
-      "progress": 0,
-      "achieved": []
+      "status": "active",
+      "progress": 75,
+      "achieved": [
+        "Call flow, instruction tool, team inboxes and simulator built; needs test calls on the real model"
+      ]
     },
     {
       "title": "System 2 and tell it once",
@@ -58,5 +60,5 @@
       "achieved": []
     }
   ],
-  "updatedAt": 1797323526669
+  "updatedAt": 1797370607195
 }

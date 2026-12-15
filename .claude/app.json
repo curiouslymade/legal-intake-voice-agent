@@ -2,7 +2,7 @@
   "apps": [
     {
       "name": "",
-      "local": "http://localhost:8080/"
+      "local": "http://localhost:8090/inbox"
     }
   ]
 }

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { CallSession } from "../src/voice-agent.js";
-import { endTurn, fakeAnthropic, silentLog, testConfig, textEvents } from "./helpers.js";
+import { endTurn, fakeAnthropic, silentLog, testConfig, textEvents, toolTurn } from "./helpers.js";
 
 function newSession(anthropic, extra = {}) {
   const sent = [];
@@ -108,4 +108,86 @@ test("runs a tool and continues the turn with its result", async () => {
   assert.deepEqual(JSON.parse(toolResult.content), { returning: true, from: "+15551234567" });
   assert.equal(anthropic.requests[0].tools[0].name, "lookup_caller");
   assert.equal(sent.at(-1).last, true);
+});
+
+const slowTool = (name, ms) => ({
+  definition: { name, description: "", input_schema: { type: "object", properties: {} } },
+  run: () => new Promise((resolve) => setTimeout(() => resolve({ ok: true }), ms)),
+});
+
+test("a caller who speaks during a tool call does not break the history", async () => {
+  const anthropic = fakeAnthropic([
+    { events: textEvents("One moment."), final: toolTurn("slow", {}, "One moment.") },
+    { events: textEvents("Of course."), final: endTurn("Of course.") },
+  ]);
+  const { session } = newSession(anthropic, { tools: [slowTool("slow", 40)] });
+
+  const first = session.handlePrompt("Yes, that's right.");
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  await session.handlePrompt("Oh, one more thing.");
+  await first;
+
+  assert.deepEqual(session.messages.map((m) => m.role), ["user", "assistant", "user", "user", "assistant"]);
+  assert.equal(session.messages[2].content[0].type, "tool_result");
+  assert.equal(anthropic.requests.length, 2);
+});
+
+test("a newer prompt cancels one that is still waiting", async () => {
+  const anthropic = fakeAnthropic([
+    { events: textEvents("So ", "you ", "were"), delayMs: 10, final: endTurn("unused") },
+    { events: textEvents("Go on."), final: endTurn("Go on.") },
+  ]);
+  const { session } = newSession(anthropic);
+
+  const first = session.handlePrompt("First.");
+  await new Promise((resolve) => setTimeout(resolve, 15));
+  await Promise.all([first, session.handlePrompt("Second."), session.handlePrompt("Third.")]);
+
+  assert.equal(anthropic.requests.length, 2, "the second prompt never reaches the model");
+  assert.equal(anthropic.requests.at(-1).messages.filter((m) => m.role === "user").length, 3);
+  assert.equal(session.messages.at(-1).content[0].text, "Go on.");
+});
+
+test("a form cut off at the output limit is not run or kept", async () => {
+  const cutOff = { ...toolTurn("slow", {}, "One moment."), stop_reason: "max_tokens" };
+  const { session, sent } = newSession(fakeAnthropic([{ events: textEvents("One moment."), final: cutOff }]), { tools: [slowTool("slow", 0)] });
+
+  await session.handlePrompt("Yes.");
+
+  assert.equal(sent.at(-1).last, true);
+  assert.equal(typeof session.messages.at(-1).content, "string");
+});
+
+test("a reply with no words speaks a line instead of leaving silence", async () => {
+  const { session, sent } = newSession(fakeAnthropic([{ events: [], final: { stop_reason: "end_turn", content: [] } }]));
+  await session.handlePrompt("Hello?");
+  assert.match(sent.at(-1).token, /trouble at my end/);
+  assert.equal(session.messages.length, 2);
+});
+
+function endingCall(endDelay) {
+  const tools = [{ definition: slowTool("end_call").definition, run: async (_input, { endCall }) => endCall() ?? {} }];
+  const anthropic = fakeAnthropic([
+    { events: textEvents("Goodbye."), final: toolTurn("end_call", {}, "Goodbye.") },
+    { events: textEvents("Go ahead."), final: endTurn("Go ahead.") },
+  ]);
+  return { anthropic, ...newSession(anthropic, { tools, endDelay }) };
+}
+
+test("the call ends after the goodbye has had time to play", async () => {
+  const { session, sent, anthropic } = endingCall(() => 15);
+  await session.handlePrompt("No, that's all.");
+  assert.deepEqual(sent.at(-1), { type: "text", token: "", last: true });
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.deepEqual(sent.at(-1), { type: "end" });
+  assert.equal(anthropic.requests.length, 1, "no second goodbye");
+});
+
+test("speaking over the goodbye keeps the call open", async () => {
+  const { session, sent } = endingCall(() => 15);
+  await session.handlePrompt("No, that's all.");
+  session.handleInterrupt("Good");
+  await session.handlePrompt("Wait, one more thing.");
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  assert.equal(sent.some((m) => m.type === "end"), false);
 });

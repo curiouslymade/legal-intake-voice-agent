@@ -2,6 +2,27 @@
 
 This log has one entry for each session, with the newest entry first. `/project-kit:close-session` writes the entries. `/project-kit:start-session` reads them. Each person adds an entry for each session or merged pull request.
 
+## 15th December 2026: Call flow, instructions and simulator
+
+**Done**
+- Wrote the full intake prompt and the questionnaires for employment, intellectual property, corporate, real estate and other matters.
+- Added the `submit_instruction` and `end_call` tools, the SQLite store and the team inboxes at `/inbox`.
+- Added the text simulator (`npm run simulate`) and the caller briefs in `docs/TEST-CALLS.md`.
+- Fixed a fault in `CallSession`: a caller who spoke during a tool call could break the message history.
+- Made the local port configurable with `PORT`, also in Docker.
+- The suite has 38 tests. A typed call also passed against a local stand-in for the Anthropic API.
+
+**Decisions**
+- See the decisions log in `docs/OVERVIEW.md`: one prompt, form checks in code, SQLite, a password on the inboxes, and the notice at the start of the call.
+
+**Not tested yet**
+- No test used the real model, because there is no Anthropic key yet. The prompt needs test calls.
+- Twilio does not document whether `end` waits for speech. Check the goodbye on the first live call.
+
+**Next**
+- [ ] Add an Anthropic key and run the scenarios in `docs/TEST-CALLS.md`.
+- [ ] Adjust the prompt from the results.
+
 ## 15th December 2026: Project kit set up
 
 **Done**
