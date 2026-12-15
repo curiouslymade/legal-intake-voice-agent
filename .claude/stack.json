@@ -61,6 +61,18 @@
       }
     },
     {
+      "name": "Docker Engine",
+      "kind": "tool",
+      "purpose": "Builds and runs the app container locally and in CI (with Docker Compose)",
+      "url": "https://docs.docker.com/engine/",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797323535034,
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
       "name": "fastify",
       "kind": "library",
       "ecosystem": "npm",
@@ -89,6 +101,18 @@
       }
     },
     {
+      "name": "Node.js",
+      "kind": "tool",
+      "purpose": "Runtime for the server and the tests (version 22 or later, 24 in the container)",
+      "url": "https://nodejs.org",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797323535134,
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
       "name": "Twilio Conversation Relay",
       "kind": "service",
       "purpose": "Phone number, speech recognition, ElevenLabs voice and interruptions",
@@ -102,6 +126,26 @@
     }
   ],
   "checked": [
+    {
+      "name": "Node.js",
+      "source": "stack",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797323535134,
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "Docker Engine",
+      "source": "stack",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797323535034,
+        "reasons": [],
+        "advisories": []
+      }
+    },
     {
       "name": "ngrok",
       "source": "stack",

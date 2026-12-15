@@ -263,7 +263,7 @@ Write the script first. Record logged in. Cut dead air. No music unless royalty-
 1. Can a cloned or custom ElevenLabs voice be used through Conversation Relay? (Ask at office hours.)
 2. Does Twilio Conversation Memory work with Conversation Relay, and is it worth using over our own store?
 3. Are ElevenLabs and Deepgram usage billed through Twilio credits? (Check Twilio pricing.)
-4. Project name.
+4. ~~Project name.~~ Decided 15 December: Twilio Hackathon.
 5. Persistence choice (SQLite or Postgres) and graph rendering library: check packages before installing.
 
 ## 12. Actions this week

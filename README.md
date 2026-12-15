@@ -8,7 +8,9 @@ All names and data are fictitious. The agent gives no legal advice.
 
 | Document | What's in it |
 |---|---|
-| [docs/OVERVIEW.md](docs/OVERVIEW.md) | **Start here.** Living overview: status, architecture, how a call works, code map, decisions log, development log |
+| [docs/OVERVIEW.md](docs/OVERVIEW.md) | **Start here.** Living overview: status, architecture, how a call works, code map, decisions log |
+| [docs/TECHNICAL.md](docs/TECHNICAL.md) | Install, configure, run, test and deploy, step by step |
+| [docs/DEVLOG.md](docs/DEVLOG.md) | Development log, newest first |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How we work: issues, branches, pull requests, definition of done, secrets |
 | [PLAN.md](PLAN.md) | Plan, timeline and hackathon rules checklist |
 

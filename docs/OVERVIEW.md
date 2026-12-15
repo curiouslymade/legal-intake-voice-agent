@@ -2,7 +2,7 @@
 
 **A living document.** It describes the system as it is now, not as planned. Every pull request that changes behaviour, architecture, configuration or a decision updates this file in the same pull request (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
 
-_Last updated: 14 December 2026_
+_Last updated: 15 December 2026_
 
 | Read this for | Go to |
 |---|---|
@@ -11,7 +11,8 @@ _Last updated: 14 December 2026_
 | What happens on a call | [3. How a call works](#3-how-a-call-works) |
 | Where the code lives | [4. Code map](#4-code-map) |
 | Why something is the way it is | [8. Decisions log](#8-decisions-log) |
-| What changed recently | [9. Development log](#9-development-log) |
+| What changed recently | [DEVLOG.md](DEVLOG.md) |
+| How to install, configure, run and deploy | [TECHNICAL.md](TECHNICAL.md) |
 | The plan, timeline and hackathon rules | [PLAN.md](../PLAN.md) |
 
 ## What we are building
@@ -183,6 +184,8 @@ Newest first. Add a row whenever we choose between real options. Never delete ro
 
 | Date | Decision | Why | Rejected |
 |---|---|---|---|
+| 15 Dec 2026 | Project name is Twilio Hackathon; repo name unchanged | Working name; renaming the repo breaks links | |
+| 15 Dec 2026 | Fresh build, November prototype used as a guide only | Clean code designed for Conversation Relay | Porting the Python prototype |
 | 14 Dec 2026 | Repo private until shortly before submission | Rules only require public at submission | Public from day one |
 | 14 Dec 2026 | Interruptions append a note instead of editing history | Keeps prompt cache and thinking blocks valid | Truncating the earlier assistant turn (starter's approach) |
 | 14 Dec 2026 | Per-call signed WebSocket token, plus Twilio signature check on `/twiml` | Stops anyone spending the Anthropic budget by connecting to `/ws` | Open WebSocket |
@@ -198,15 +201,7 @@ Newest first. Add a row whenever we choose between real options. Never delete ro
 
 ## 9. Development log
 
-Newest first. One entry per working session or merged pull request: what changed, and anything the other person needs to know.
-
-### 14 December 2026
-- Set up the project from Twilio's `cr-anthropic-demo` starter. Moved to Anthropic SDK 1.21 and Claude Haiku 5.5.
-- Fixed the starter's tool calling (it read tool input before it arrived and never returned results to the model).
-- Interruptions now stop generation. Added fallback and refusal lines.
-- Added Twilio signature checks, per-call WebSocket tokens, and kept tokens out of the logs.
-- Docker image (Node 24 Alpine, non-root, health check) and Compose file with an ngrok tunnel. Smoke-tested in a container.
-- 18 tests. Private repo created. CI added.
+The development log is in [DEVLOG.md](DEVLOG.md), newest entry first. Add an entry for each working session or merged pull request: what changed, and anything the other person needs to know. `/project-kit:close-session` writes it for you.
 
 ---
 
@@ -219,7 +214,6 @@ Newest first. One entry per working session or merged pull request: what changed
 | Are ElevenLabs and Deepgram billed through Twilio credit? | | Check pricing |
 | Which SMS registration route suits a UK entrant? | | Ask in Discord |
 | Hosting provider | | Decide by 20 Dec |
-| Project name | | Open |
 
 ---
 

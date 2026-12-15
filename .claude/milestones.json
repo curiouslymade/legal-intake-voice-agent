@@ -1,0 +1,62 @@
+{
+  "project": "Twilio Hackathon",
+  "milestones": [
+    {
+      "title": "First live call",
+      "detail": "Haiku 5.5 answers a real Twilio call in an en-GB voice, and interruptions work",
+      "status": "todo",
+      "progress": 0,
+      "achieved": []
+    },
+    {
+      "title": "Call flow and instructions",
+      "detail": "Questionnaires, persona and guardrails run a full call, and submit_instruction lands in a team inbox",
+      "status": "todo",
+      "progress": 0,
+      "achieved": []
+    },
+    {
+      "title": "System 2 and tell it once",
+      "detail": "Sonnet fills in answers from the caller's story, Haiku asks only the gaps, and a graph is built for each call",
+      "status": "todo",
+      "progress": 0,
+      "achieved": []
+    },
+    {
+      "title": "Risk check",
+      "detail": "The conflict check flags matches, and the limitation clock shows on instructions",
+      "status": "todo",
+      "progress": 0,
+      "achieved": []
+    },
+    {
+      "title": "Callback memory and SMS",
+      "detail": "A returning caller continues their matter, and the follow-up SMS sends",
+      "status": "todo",
+      "progress": 0,
+      "achieved": []
+    },
+    {
+      "title": "Testing page and dashboard",
+      "detail": "Judges see their own call live, with the latency meter and scorecard",
+      "status": "todo",
+      "progress": 0,
+      "achieved": []
+    },
+    {
+      "title": "Resilience and deployment",
+      "detail": "Fallbacks and silence handling work, and the hosted deployment is hardened with safeguards",
+      "status": "todo",
+      "progress": 0,
+      "achieved": []
+    },
+    {
+      "title": "Submission",
+      "detail": "Video, description and public repo submitted by 24th January 2027",
+      "status": "todo",
+      "progress": 0,
+      "achieved": []
+    }
+  ],
+  "updatedAt": 1797323526669
+}
