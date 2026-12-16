@@ -141,6 +141,62 @@
   ],
   "checked": [
     {
+      "name": "prettier",
+      "ecosystem": "npm",
+      "source": "install",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797374635485,
+        "version": "3.10.3",
+        "latest": "3.10.3",
+        "licence": "MIT",
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "@twilio/voice-sdk",
+      "ecosystem": "npm",
+      "source": "suggested",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797371520662,
+        "version": "2.19.1",
+        "latest": "2.19.1",
+        "licence": "Apache-2.0",
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "@fontsource-variable/public-sans",
+      "ecosystem": "npm",
+      "source": "suggested",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797371519583,
+        "version": "5.3.1",
+        "latest": "5.3.1",
+        "licence": "OFL-1.1",
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
+      "name": "@fontsource/caveat",
+      "ecosystem": "npm",
+      "source": "suggested",
+      "check": {
+        "status": "verified",
+        "checkedAt": 1797371518264,
+        "version": "5.3.1",
+        "latest": "5.3.1",
+        "licence": "OFL-1.1",
+        "reasons": [],
+        "advisories": []
+      }
+    },
+    {
       "name": "SQLite (node:sqlite)",
       "source": "stack",
       "check": {

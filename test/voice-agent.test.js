@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CallSession } from "../src/voice-agent.js";
+import { CallSession, withoutAsides } from "../src/voice-agent.js";
 import { endTurn, fakeAnthropic, silentLog, testConfig, textEvents, toolTurn } from "./helpers.js";
 
 function newSession(anthropic, extra = {}) {
@@ -18,14 +18,14 @@ function newSession(anthropic, extra = {}) {
 }
 
 test("streams tokens to Conversation Relay and ends the turn", async () => {
-  const anthropic = fakeAnthropic([{ events: textEvents("Right, ", "a dismissal."), final: endTurn("Right, a dismissal.") }]);
+  const anthropic = fakeAnthropic([{ events: textEvents("Right, ", "a dismissal. ", "When", " was that?"), final: endTurn("Right, a dismissal. When was that?") }]);
   const { session, sent } = newSession(anthropic);
 
   await session.handlePrompt("I was dismissed last week.");
 
   assert.deepEqual(sent, [
-    { type: "text", token: "Right, ", last: false },
-    { type: "text", token: "a dismissal.", last: false },
+    { type: "text", token: "Right, a dismissal. ", last: false },
+    { type: "text", token: "When was that?", last: false },
     { type: "text", token: "", last: true },
   ]);
   assert.equal(session.messages.length, 2);
@@ -48,7 +48,7 @@ test("sends the voice model settings, with a cached system prompt", async () => 
 
 test("an interruption stops the stream and tells the model what the caller heard", async () => {
   const anthropic = fakeAnthropic([
-    { events: textEvents("So you were ", "dismissed on ", "the thirtieth"), delayMs: 20, final: endTurn("unused") },
+    { events: textEvents("I see. ", "So you were ", "dismissed on ", "the thirtieth"), delayMs: 20, final: endTurn("unused") },
     { events: textEvents("Sorry, go ahead."), final: endTurn("Sorry, go ahead.") },
   ]);
   const { session, sent } = newSession(anthropic);
@@ -190,4 +190,42 @@ test("speaking over the goodbye keeps the call open", async () => {
   await session.handlePrompt("Wait, one more thing.");
   await new Promise((resolve) => setTimeout(resolve, 40));
   assert.equal(sent.some((m) => m.type === "end"), false);
+});
+
+test("a goodbye over the goodbye still ends the call, and a new question keeps it open", async () => {
+  const endCall = { definition: { name: "end_call", description: "", input_schema: { type: "object", properties: {} } }, run: async (_input, { endCall }) => (endCall(), {}) };
+  const run = async (answer) => {
+    const anthropic = fakeAnthropic([
+      { events: textEvents("Goodbye."), final: toolTurn("end_call", {}, "Goodbye.") },
+      { events: textEvents(answer), final: endTurn(answer) },
+    ]);
+    const { session, sent } = newSession(anthropic, { tools: [endCall], endDelay: () => 10 });
+    await session.handlePrompt("That's all.");
+    await session.handlePrompt("Thanks, bye.");
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    return sent.filter((m) => m.type === "end").length;
+  };
+  assert.equal(await run("Goodbye, Sam."), 1);
+  assert.equal(await run("Of course, go ahead."), 0);
+});
+
+test("the model's own thoughts are never spoken, and not kept in the history", async () => {
+  const aloud = "The caller is not Chloe, so I should not resume. I need to say this is a demo.\n\nThanks for telling me, Mark. What has happened?";
+  const anthropic = fakeAnthropic([{ events: textEvents(...aloud.split(/(?<= )/)), final: endTurn(aloud) }]);
+  const { session, sent } = newSession(anthropic);
+  await session.handlePrompt("No, this is Mark.");
+  assert.equal(sent.map((m) => m.token).join(""), "Thanks for telling me, Mark. What has happened?");
+  assert.equal(session.messages.at(-1).content[0].text, "Thanks for telling me, Mark. What has happened?");
+  for (const line of ["I can't share what another caller said.", "Wait until you hear from the team.", "I need your phone number."]) assert.equal(withoutAsides(line), line);
+});
+
+test("the last words before a tool call are spoken before the model has written the form", async () => {
+  const events = [...textEvents("I'll pass that on now."), { type: "content_block_stop", index: 0 }, { type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: "{" } }];
+  const anthropic = fakeAnthropic([{ events, delayMs: 120, final: toolTurn("slow", {}, "I'll pass that on now.") }, { events: textEvents("Done."), final: endTurn("Done.") }]);
+  const { session, sent } = newSession(anthropic, { tools: [slowTool("slow", 0)] });
+  const turn = session.handlePrompt("Yes.");
+  await new Promise((resolve) => setTimeout(resolve, 320));
+  assert.equal(sent[0]?.token, "I'll pass that on now.");
+  await turn;
+  assert.equal(sent.map((m) => m.token).join(""), "I'll pass that on now. Done.");
 });

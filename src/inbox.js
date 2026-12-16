@@ -4,7 +4,8 @@ import { questionsFor, WORK_TYPES } from "./questionnaires.js";
 const REFRESH_MS = 4000;
 
 const ENTITIES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ENTITIES[c]);
+export const escapeHtml = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ENTITIES[c]);
+const esc = escapeHtml;
 
 const sha256 = (value) => createHash("sha256").update(value).digest();
 
@@ -32,6 +33,7 @@ function card(item) {
     ${item.urgent ? '<span class="flag">Urgent</span>' : ""}
     <p class="meta">${esc(item.reference)} · ${esc(WORK_TYPES[item.workType]?.label ?? item.workType)} · ${esc(received.format(new Date(item.createdAt)))}${item.callSid.startsWith("SIM") ? " · simulated call" : ""}</p>
   </header>
+  ${item.unconfirmed ? "<p><strong>The caller hung up early.</strong> They did not confirm this, so check it with them.</p>" : ""}
   <p>${esc(item.summary)}</p>
   <dl>
     ${row("Why urgent", item.urgencyReason)}
@@ -45,7 +47,7 @@ function card(item) {
   <details data-key="${esc(item.reference)}">
     <summary>${item.answers.length} answers${open ? `, ${open} to follow up` : ""}</summary>
     <table>${item.answers
-      .map((a) => `<tr><th scope="row">${esc(questions.get(a.id)?.ask ?? a.id)}</th><td>${esc(a.answer)}</td></tr>`)
+      .map((a) => `<tr><th scope="row">${esc(a.label ?? questions.get(a.id)?.label ?? a.id)}</th><td>${esc(a.answer)}</td></tr>`)
       .join("")}</table>
   </details>
 </article>`;
@@ -71,7 +73,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 summary { cursor: pointer; }
 table { width: 100%; border-collapse: collapse; margin-top: .5rem; font-size: .9375rem; }
 th, td { text-align: left; vertical-align: top; padding: .5rem .5rem .5rem 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
-th { width: 55%; font-weight: 400; color: var(--muted); }
+th { width: 35%; font-weight: 400; color: var(--muted); }
 @media (max-width: 34rem) { dl { grid-template-columns: 1fr; gap: 0; } dd { margin-bottom: .5rem; } }
 `;
 

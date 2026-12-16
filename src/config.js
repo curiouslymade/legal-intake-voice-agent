@@ -18,6 +18,8 @@ export function loadConfig(env = process.env, { forCalls = true } = {}) {
   }
 
   return {
+    // Only this computer can connect, unless HOST says otherwise. The Docker image sets it.
+    host: env.HOST || "127.0.0.1",
     port: Number(env.PORT ?? 8080),
     logLevel: env.LOG_LEVEL ?? "info",
     publicDomain: (env.PUBLIC_DOMAIN ?? "").replace(/^https?:\/\//, "").replace(/\/$/, ""),
@@ -26,7 +28,7 @@ export function loadConfig(env = process.env, { forCalls = true } = {}) {
     wsTokenSecret: insecureDevMode ? "" : env.WS_TOKEN_SECRET,
     dataDir: env.DATA_DIR || "./data",
     inboxPassword: env.INBOX_PASSWORD ?? "",
-    firmName: env.FIRM_NAME ?? "Example Legal",
+    firmName: env.FIRM_NAME ?? "Oncetold",
 
     // Conversation Relay voice settings
     language: env.LANGUAGE ?? "en-GB",
@@ -38,5 +40,9 @@ export function loadConfig(env = process.env, { forCalls = true } = {}) {
     voiceModel: env.VOICE_MODEL ?? "claude-haiku-5-5",
     voiceEffort: env.VOICE_EFFORT ?? "low",
     voiceThinking: env.VOICE_THINKING ?? "disabled",
+
+    // System 2: the model that listens and fills in the forms
+    notesModel: env.NOTES_MODEL || "claude-sonnet-5-5",
+    notesEffort: env.NOTES_EFFORT || "low",
   };
 }

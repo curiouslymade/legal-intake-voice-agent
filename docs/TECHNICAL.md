@@ -11,7 +11,7 @@ The system has these parts:
 - **Twilio Conversation Relay** answers the call. It turns speech into text (Deepgram) and text into speech (ElevenLabs, en-GB). It also detects interruptions.
 - **The app** is one Node.js server in one Docker container. Twilio calls its `/twiml` webhook at the start of each call. Conversation Relay then connects to its `/ws` WebSocket.
 - **System 1** is Claude Haiku 5.5. It streams a reply to each caller turn.
-- **System 2** is Claude Sonnet 5.5. It works in the background on extraction, the call graph and risk checks. It is not built yet.
+- **System 2** is Claude Sonnet 5.5. It works in the background and fills in the forms. The call graph and the risk checks are not built yet.
 - **The store** is one SQLite file, `intake.db`, in the `/data` volume. It uses the SQLite module of Node.js.
 - **The team inboxes** at `/inbox` show the instructions for each team. They need a password.
 
@@ -61,6 +61,67 @@ The simulator runs the same agent as a real call. You type the words of the call
 5. To hang up, type `/quit`.
 
 `docs/TEST-CALLS.md` has callers and stories to use.
+
+### Try a call on the call page
+
+The page shows the forms as the agent fills them in. You type the words of the caller. Each call uses a small amount of API credit.
+
+1. Enter your `ANTHROPIC_API_KEY` in `.env`.
+2. Set `INSECURE_DEV_MODE=true` in `.env`.
+3. Start the server: `npm start`
+4. Open `http://localhost:8080/`, or use the port in `PORT`.
+5. Select **Start a typed call**.
+6. Read the notice, then select **I understand, start the call**.
+7. Type what the caller says, then press Enter.
+8. To end the call, select the hang-up button.
+
+Select **Watch a sample call** to see a recorded script. It does not use API credit.
+
+When the call ends, select **What next?** to see where each matter goes. Select **See the forms** to go back.
+
+### Correct an answer
+
+1. Select the answer, or the pencil next to it.
+2. Type the correct answer, then press Enter.
+3. To keep the old answer, press Escape.
+
+This works during a typed call, and on the form of a phone call.
+
+### See the form of a phone call
+
+1. Call the number, then say what has happened.
+2. Listen for the six-digit code that the agent reads out.
+3. Open the call page.
+4. Enter the code, then select **Open my form**.
+
+The code works until 10 minutes after the call. A link such as `https://<host>/#482719` opens the form without step 4.
+
+### Ring back
+
+1. During a typed call, say what has happened.
+2. Select the hang-up button.
+3. Select **Call back**.
+4. Tell the agent that it is you.
+
+The agent carries on from the same question. **Start again** starts a new call as a new caller.
+
+On the phone, ring again from the same number within 24 hours. This does not work with a withheld number.
+
+### Add a question
+
+1. Open the call page, then select **Questions**.
+2. Select the area of law.
+3. Select **Add a question**.
+4. Type the question, then choose the section and when to ask it.
+5. Select **Add question**.
+6. Start a typed call.
+
+The browser keeps the changes. Phone calls do not use them yet.
+
+### Change the name
+
+1. Set `FIRM_NAME` in `.env`.
+2. Start the server again.
 
 ### See the team inboxes
 
@@ -120,6 +181,7 @@ The hosting provider is not chosen yet. See the open questions in `docs/OVERVIEW
 | The server stops at start with a message about a missing variable. | Enter a value for that variable in `.env`. |
 | The port is already in use. | Set `PORT` in `.env` to a free port, for example 8090. Use that port in each local address. |
 | `/inbox` returns 404. | Set `INBOX_PASSWORD` in `.env`, then start the server again. |
+| The page cannot find a call with a code. | Make sure that the call is in progress, or ended less than 10 minutes ago. A restart of the server clears all codes. |
 | `/twiml` returns 403. | Make sure that `TWILIO_AUTH_TOKEN` is correct and that `PUBLIC_DOMAIN` matches the webhook URL. |
 | The call connects, then the agent says that it has trouble. | Check the logs for an Anthropic error. Make sure that `ANTHROPIC_API_KEY` is correct. |
 | `docker` is not found in PowerShell on Windows. | Run Docker commands in Ubuntu: `wsl -d Ubuntu -- bash -lc "docker compose up --build"` |

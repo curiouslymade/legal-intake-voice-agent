@@ -1,4 +1,5 @@
-import { questionsFor, WORK_TYPES } from "./questionnaires.js";
+import { NO_CHANGES, questionsOn } from "./changes.js";
+import { EVERY_CALL, WORK_TYPES } from "./questionnaires.js";
 
 const URGENT_WINDOW_DAYS = 92;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -9,7 +10,7 @@ const text = (description) => ({ type: "string", description });
 const submitInstructionDefinition = {
   name: "submit_instruction",
   description:
-    "Records one legal matter and sends it to the right team. Call it once for each matter, only after the caller has confirmed your summary of that matter. Calling it again for the same work_type on this call replaces the earlier record.",
+    "Records one legal matter and sends it to the right team. Call it once for each matter, only after the caller has confirmed your summary. Calling it again for the same work_type on this call replaces the earlier record.",
   input_schema: {
     type: "object",
     additionalProperties: false,
@@ -75,6 +76,14 @@ const endCallDefinition = {
   input_schema: { type: "object", properties: {}, additionalProperties: false },
 };
 
+const resumeCallDefinition = {
+  name: "resume_call",
+  description: "Gets the earlier call from the same number, so that you can carry on from there. Call it only when this number rang before and the caller has confirmed that it was them.",
+  input_schema: { type: "object", properties: {}, additionalProperties: false },
+};
+
+const NOT_ASKED = /^(unknown|declined|none|n\/a|not (applicable|asked|known|discussed|mentioned|stated))\.?$/i;
+
 const isText = (value) => typeof value === "string" && value.trim() !== "";
 const clean = (value) => (typeof value === "string" ? value.trim() : "");
 
@@ -88,9 +97,31 @@ function closeFutureDate(keyDates, now) {
   });
 }
 
+// Questions added to the shared first page go with every matter.
+function questionsToPassOn(workType, changes) {
+  const added = new Set(changes.added.map((q) => q.id));
+  return [...questionsOn(workType, changes), ...questionsOn("every", changes).filter((q) => added.has(q.id))];
+}
+
+function answersToPassOn(questions, given, changes) {
+  const added = new Set(changes.added.map((q) => q.id));
+  return questions.filter((q) => given.has(q.id)).map((q) => ({
+    id: q.id,
+    answer: given.get(q.id),
+    ...(added.has(q.id) && { label: q.label }), // the inbox knows the wording of every other question
+  }));
+}
+
 // The model fills the form, and this checks it. Every problem goes back to the
 // model in one message, so that it can ask the caller or correct the form.
-export function checkInstruction(input, now = new Date()) {
+//
+// `known` holds answers that the form filler heard. They fill gaps in the form.
+// `typed` holds what the caller typed on the form: ID -> answer. It always wins.
+export function checkInstruction(input, now = new Date(), known = [], changes = NO_CHANGES, typed = new Map()) {
+  if (typed.size && input) {
+    const { caller_name, caller_phone, caller_email } = input;
+    input = { ...input, caller_name: typed.get("YOU-01") ?? caller_name, caller_phone: typed.get("YOU-02") ?? caller_phone, caller_email: typed.get("YOU-03") ?? caller_email };
+  }
   const type = Object.hasOwn(WORK_TYPES, input?.work_type ?? "") ? WORK_TYPES[input.work_type] : null;
   if (!type) throw new Error(`work_type must be one of: ${Object.keys(WORK_TYPES).join(", ")}.`);
 
@@ -105,10 +136,18 @@ export function checkInstruction(input, now = new Date()) {
   if (!otherParties) problems.push("other_parties must be a list of names.");
 
   const answers = Array.isArray(input.answers) ? input.answers.filter((a) => isText(a?.id) && isText(a?.answer)) : [];
-  const given = new Map(answers.map((a) => [a.id.trim().toUpperCase(), a.answer.trim()]));
-  const questions = questionsFor(input.work_type);
-  const known = new Set(questions.map((q) => q.id));
-  const foreign = [...given.keys()].filter((id) => !known.has(id));
+  // For a question that nobody had to ask, "unknown" only means that nobody asked.
+  const optional = new Set(questionsToPassOn(input.work_type, changes).filter((q) => q.need !== "required").map((q) => q.id));
+  const given = new Map(answers.filter((a) => !(optional.has(a.id.trim().toUpperCase()) && NOT_ASKED.test(a.answer.trim()))).map((a) => [a.id.trim().toUpperCase(), a.answer.trim()]));
+  for (const { id, answer } of known) {
+    if (!given.has(id) || /^unknown$/i.test(given.get(id))) given.set(id, answer);
+  }
+  const questions = questionsToPassOn(input.work_type, changes);
+  for (const { id } of questions) if (typed.has(id)) given.set(id, typed.get(id));
+  const ids = new Set([...questionsOn(input.work_type), ...questions].map((q) => q.id));
+  // The shared page has its own fields above, so its IDs are only a repeat here.
+  const shared = new Set(EVERY_CALL.questions.map((q) => q.id));
+  const foreign = [...given.keys()].filter((id) => !ids.has(id) && !shared.has(id));
   if (foreign.length) problems.push(`These IDs do not belong to ${input.work_type}: ${foreign.join(", ")}.`);
   const missing = questions.filter((q) => q.need === "required" && !given.has(q.id)).map((q) => q.id);
   if (missing.length) {
@@ -135,22 +174,68 @@ export function checkInstruction(input, now = new Date()) {
     organisation: clean(input.organisation),
     otherParties,
     summary: clean(input.matter_summary),
-    answers: questions.filter((q) => given.has(q.id)).map((q) => ({ id: q.id, answer: given.get(q.id) })),
+    answers: answersToPassOn(questions, given, changes),
     keyDates: keyDates.map(({ event, date }) => ({ event: event.trim(), date })),
     urgent,
     urgencyReason: urgent ? reason : "",
-    adviceRequested: clean(input.advice_requested),
+    adviceRequested: clean(input.advice_requested).replace(/^(none|nothing|no|n\/a)\.?$/i, ""),
+  };
+}
+
+// Checks an instruction from the voice model and saves it. Saving the same
+// matter again on one call replaces the earlier record. `recordId` gives the
+// call that the records belong to, if the caller rang back to carry on.
+export function saveInstruction(input, { store, changes, known = () => [], typed, accepted, recordId, callSid, from }) {
+  const data = checkInstruction(input, new Date(), known(input?.work_type), changes, typed);
+  accepted?.set(input.work_type, input);
+  return store.saveInstruction({ callSid: recordId?.() ?? callSid, callerNumber: from, workType: input.work_type, data });
+}
+
+const WRITTEN_DATE = /\b\d{1,2} [A-Z][a-z]+ \d{4}\b/;
+
+// For a caller who hung up before the agent recorded a matter: an instruction
+// from the form alone. The team sees that nobody confirmed it.
+export function draftInstruction({ workType, answers, from = "", changes = NO_CHANGES, now = new Date() }) {
+  const questions = questionsToPassOn(workType, changes);
+  if (!questions.some((q) => answers.has(q.id))) return null;
+  const shared = (id) => answers.get(id) ?? "";
+  const business = shared("YOU-04") && !/^(themselves|yourself|not known)/i.test(shared("YOU-04"));
+
+  // A date near today on a question that has a time limit, past or future.
+  const close = [...questions, ...EVERY_CALL.questions]
+    .filter((q) => q.urgent)
+    .map((q) => ({ label: q.label, date: WRITTEN_DATE.exec(answers.get(q.id) ?? "")?.[0] }))
+    .find(({ date }) => date && Math.abs(Date.parse(`${date} UTC`) - now) <= URGENT_WINDOW_DAYS * DAY_MS);
+
+  return {
+    team: WORK_TYPES[workType].team,
+    callerName: shared("YOU-01") || "Name not given",
+    callerPhone: shared("YOU-02") || from,
+    callerEmail: shared("YOU-03"),
+    clientType: business ? "business" : "individual",
+    organisation: business ? shared("YOU-04") : "",
+    otherParties: shared("YOU-06") ? [shared("YOU-06")] : [],
+    summary: shared("YOU-05") || "The caller hung up before they gave a summary.",
+    answers: answersToPassOn(questions, answers, changes),
+    keyDates: [],
+    urgent: Boolean(close),
+    urgencyReason: close ? `${close.label}: ${close.date}` : "",
+    adviceRequested: "",
+    unconfirmed: true,
   };
 }
 
 // The tools for one call. `onSubmitted` runs after each instruction is saved.
-export function createIntakeTools({ store, onSubmitted = () => {} }) {
+export function createIntakeTools({ unrecorded = () => [], onSubmitted = () => {}, onDeclined = () => {}, resume = async () => null, summaryMissing = () => false, ...saving }) {
+  let reminded = false;
   return [
     {
       definition: submitInstructionDefinition,
-      async run(input, { callSid, from }) {
-        const data = checkInstruction(input);
-        const instruction = store.saveInstruction({ callSid, callerNumber: from, workType: input.work_type, data });
+      async run(input, context) {
+        if (summaryMissing()) {
+          throw new Error('The caller has not confirmed a summary. Give one summary of all the matters now, and end with: "Have I got that right, and is there anything to add?" Record them after the caller answers.');
+        }
+        const instruction = saveInstruction(input, { ...saving, ...context });
         onSubmitted(instruction);
         return { recorded: true, team: instruction.team, urgent: instruction.urgent };
       },
@@ -158,8 +243,26 @@ export function createIntakeTools({ store, onSubmitted = () => {} }) {
     {
       definition: endCallDefinition,
       async run(_input, { endCall }) {
+        // A matter that nobody recorded never reaches a team. Stop the goodbye
+        // once, and no more than once, because the caller may not want it passed on.
+        const left = unrecorded();
+        if (left.length && !reminded) {
+          reminded = true;
+          throw new Error(
+            `The call is still open. These matters are not recorded: ${left.join(", ")}. Call submit_instruction for each one now, with what the caller has said and "unknown" for the rest. Then say goodbye and call end_call. If the caller does not want a matter passed on, call end_call again.`,
+          );
+        }
+        if (left.length) onDeclined();
         endCall();
         return { ending: true };
+      },
+    },
+    {
+      definition: resumeCallDefinition,
+      async run() {
+        const earlier = await resume();
+        if (!earlier) throw new Error("There is no earlier call to carry on with. Say nothing about it, and ask what has happened.");
+        return earlier;
       },
     },
   ];

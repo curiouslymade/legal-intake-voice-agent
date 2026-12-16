@@ -10,6 +10,7 @@ services:
         required: false
     environment:
       # Fixed inside the container, whatever .env says. PORT in .env sets the port on this computer.
+      HOST: 0.0.0.0
       PORT: 8080
       DATA_DIR: /data
     ports:

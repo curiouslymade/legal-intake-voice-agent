@@ -8,34 +8,39 @@ import Anthropic from "@anthropic-ai/sdk";
 import { loadConfig } from "./config.js";
 import { welcomeGreeting } from "./prompts.js";
 import { openStore } from "./store.js";
-import { createIntakeTools } from "./tools.js";
-import { CallSession } from "./voice-agent.js";
+import { createCall } from "./call.js";
+import { EVERY_CALL, WORK_TYPES } from "./questionnaires.js";
 
 const HELP = `You are the caller. Type what you would say, then press Enter.
   /cut <words>   you interrupted: the agent is told that you heard only these words
   /quit          hang up
 `;
 
+const LABELS = new Map([EVERY_CALL, ...Object.values(WORK_TYPES)].flatMap((form) => form.questions.map((q) => [q.id, q.label])));
+
 export async function simulate({ config, anthropic, store, input, output, from = "+447700900000" }) {
   const write = (text) => output.write(text);
   let ended = false;
-  const errors = [];
+  const problems = [];
+  const notes = [];
 
-  const session = new CallSession({
+  const session = createCall({
     callSid: `SIM-${randomUUID()}`,
     from,
     anthropic,
     config,
     endDelay: () => 0,
+    store,
     log: {
       info: ({ ttftMs } = {}) => ttftMs !== undefined && write(`[${ttftMs} ms] `),
-      warn: (details, message) => errors.push(`${message}${details.reason ? `: ${details.reason}` : ""}`),
-      error: ({ err } = {}, message) => errors.push(`${message}: ${err?.message ?? ""}`),
+      warn: (details, message) => problems.push(`${message}${details.reason ? `: ${details.reason}` : ""}`),
+      error: ({ err } = {}, message) => problems.push(`${message}: ${err?.message ?? ""}`),
     },
-    tools: createIntakeTools({
-      store,
-      onSubmitted: (i) => write(`\n[${i.reference} sent to ${i.team}${i.urgent ? ", urgent" : ""}] `),
-    }),
+    onForm: (event) => {
+      if (event.type === "matter") notes.push(`Form: ${WORK_TYPES[event.workType].label}`);
+      if (event.type === "answer") notes.push(`  ${LABELS.get(event.id)}: ${event.text}`);
+    },
+    onSubmitted: (i) => write(`\n[${i.reference} sent to ${i.team}${i.urgent ? ", urgent" : ""}] `),
     send: (message) => {
       if (message.type === "text") write(message.token);
       if (message.type === "end") {
@@ -60,7 +65,8 @@ export async function simulate({ config, anthropic, store, input, output, from =
       write("\nAgent: ");
       await session.handlePrompt(said);
       write("\n");
-      for (const error of errors.splice(0)) write(`[${error}]\n`);
+      await session.filler.settled();
+      for (const line of [...notes.splice(0), ...problems.splice(0)]) write(`[${line}]\n`);
       // The end message follows the goodbye on a zero-length timer.
       await new Promise((resolve) => setTimeout(resolve, 5));
     }
@@ -68,7 +74,7 @@ export async function simulate({ config, anthropic, store, input, output, from =
     if (!rl.closed) rl.prompt(); // piped input can end early
   }
 
-  session.close();
+  await session.close();
   rl.close();
   write(`\n[${ended ? "The agent ended the call" : "You hung up"}]\n`);
 }

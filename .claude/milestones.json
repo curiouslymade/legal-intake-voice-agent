@@ -12,17 +12,22 @@
       "title": "Call flow and instructions",
       "detail": "Questionnaires, persona and guardrails run a full call, and submit_instruction lands in a team inbox",
       "status": "active",
-      "progress": 75,
+      "progress": 90,
       "achieved": [
-        "Call flow, instruction tool, team inboxes and simulator built; needs test calls on the real model"
+        "Call flow, instruction tool, team inboxes and simulator built; needs test calls on the real model",
+        "Full typed calls on the real model; agent can no longer end a call with a matter unrecorded",
+        "Two-matter call cut from about 7 to about 4 minutes in simulated calls"
       ]
     },
     {
       "title": "System 2 and tell it once",
       "detail": "Sonnet fills in answers from the caller's story, Haiku asks only the gaps, and a graph is built for each call",
-      "status": "todo",
-      "progress": 0,
-      "achieved": []
+      "status": "active",
+      "progress": 85,
+      "achieved": [
+        "Sonnet fills in the forms live from the caller's story; tested in typed calls on the real models",
+        "Callers can correct answers by typing; matters are kept if they hang up early"
+      ]
     },
     {
       "title": "Risk check",
@@ -34,16 +39,21 @@
     {
       "title": "Callback memory and SMS",
       "detail": "A returning caller continues their matter, and the follow-up SMS sends",
-      "status": "todo",
-      "progress": 0,
-      "achieved": []
+      "status": "active",
+      "progress": 60,
+      "achieved": [
+        "Callers who ring back are recognised by number and carry on where they stopped; texts still to come"
+      ]
     },
     {
       "title": "Testing page and dashboard",
       "detail": "Judges see their own call live, with the latency meter and scorecard",
-      "status": "todo",
-      "progress": 0,
-      "achieved": []
+      "status": "active",
+      "progress": 55,
+      "achieved": [
+        "Call page in the Two Moons style with five form styles, a hand-off view and added questions",
+        "A spoken code opens a phone call's form live on the page; sample call shows it"
+      ]
     },
     {
       "title": "Resilience and deployment",
@@ -60,5 +70,5 @@
       "achieved": []
     }
   ],
-  "updatedAt": 1797370607195
+  "updatedAt": 1797381092161
 }

@@ -2,6 +2,137 @@
 
 This log has one entry for each session, with the newest entry first. `/project-kit:close-session` writes the entries. `/project-kit:start-session` reads them. Each person adds an entry for each session or merged pull request.
 
+## 16th December 2026: Callback
+
+**Done**
+- A caller who rings back from the same number within 24 hours can carry on (`src/callbacks.js`). The agent asks "Is that Chloe?", then continues at the same question.
+- The earlier matter stays in one record. A matter that was not confirmed at the hang-up becomes confirmed after the second call.
+- If the form is open on a screen, it goes live again and says "Welcome back, Chloe".
+- If somebody else answers, the agent says nothing about the earlier call and starts a new one.
+- A caller can also ring back after a finished call to add or change something.
+- Withheld numbers are never recognised.
+- Added **Call back** to the call bar after a typed call.
+- The sample call now has a dropped line and a callback. It takes about 95 seconds.
+- The server speaks the sentence with the code. Each sentence of the model is checked before it is spoken.
+- `submit_instruction` asks once for a summary if the caller did not hear one.
+- An optional question that nobody asked no longer shows as "declined" in the inbox.
+
+**Measured**
+- Simulated phone calls on the real models: a dropped line, a callback after a finished call, and a different person on the same number. All gave the correct result.
+- The two-matter call takes about 4.3 to 4.6 minutes.
+- The agent still sometimes asks one question that the caller already answered: 1 time in 12 repeats of a difficult turn.
+- The suite has 80 tests.
+
+**Known limits**
+- Somebody who can fake the number and says "yes" gets access to the earlier call for 24 hours. Use a stronger check for real clients.
+- The conversation of each call stays in `intake.db` for 24 hours. Old calls are deleted when the server starts and when a number is looked up.
+- Two callers who share one number: the agent asks for the latest caller only.
+
+**Next**
+- [ ] Test a real dropped line when Twilio gives access.
+
+## 16th December 2026: Live form with a code, corrections and a shorter call
+
+**Done**
+- Added a six-digit code for each phone call (`src/live-calls.js`). The agent reads it out. The caller enters it on the page and sees the form.
+- A link with the code after `#`, for example `/#482719`, opens the form at once. A text message can use this link later.
+- The caller can select an answer and type over it. The correction shows as a tracked change. It also corrects an instruction that a team already has.
+- Shortened the call. The agent groups its questions, does not read answers back and gives one summary of all the matters.
+- Matters that are not recorded at a hang-up now go to the team. The inbox and the hand-off view show that nobody confirmed them.
+- Rewrote the sample call. It starts with an empty code box. The agent reads out the code, the form opens, and the caller corrects a surname.
+- Tested five simulated phone calls on the real models, with a browser that opened the form.
+
+**Faults that the test calls found, now fixed**
+- The agent did not offer the code. A note now tells it to.
+- The agent talked about question IDs when a tool refused a form.
+- A caller who said "thanks, goodbye" over the goodbye stopped the hang-up for good.
+- The form stopped if a page turned while the caller typed.
+- System 2 wrote "Not stated" as an answer.
+
+**Measured**
+- The two-matter test call: 10 to 14 caller turns and about 4.1 to 4.5 minutes. The earlier call had 22 turns and took about 7.1 minutes. The times are estimates at 150 words a minute.
+- The first word typically takes less than 0.6 seconds. One turn that also recorded an instruction took 3.2 seconds.
+- The suite has 67 tests.
+
+**Known limits**
+- No real phone call was made. Twilio access is necessary for that.
+- The code is spoken only. Text messages need a Twilio number and sender registration.
+- If the caller does not open the form, the agent does not always read the phone number back.
+- The calls in progress are in memory. A restart of the server stops them and their codes.
+
+**Next**
+- [ ] Make the first real call when Twilio gives access.
+
+## 15th December 2026: New call page, hand-off view and added questions
+
+**Done**
+- Rebuilt the call page in the Day theme of the Two Moons design system. The transcript is on the left and the form is on the right.
+- Gave the product the working name Oncetold. `FIRM_NAME` sets it.
+- Replaced the page turning with a title that rolls to the correct form. Replaced the handwriting with Jost.
+- Gave each form a title for the caller, for example "Your job". The first page greets the caller by name.
+- Added four form styles: Thread, Headline, Redline and Ledger. Thread is the default. Removed a fifth style, Cards.
+- Added a notice that the caller accepts before a typed call starts.
+- Made the call controls a pill with a hang-up button.
+- Put faint papers behind the form. They fan out while the page finds the correct form.
+- Added the hand-off view. It opens from the **What next?** button after the call and shows the priority and team of each matter.
+- Added questions on the Questions tab. Typed calls send the changes to the agent (`src/changes.js`).
+- Replaced the fonts in `public/fonts/` with Jost and Poiret One. Both have open licences.
+- Changed the headline to the first question of the agent: "What's happened?".
+- Kept the Questions tab at one width for all areas of law.
+- Tested a typed call on the real models with one added question. The agent asked it, and the inbox shows the answer.
+- The suite has 56 tests.
+
+**Decisions**
+- See the decisions log in `docs/OVERVIEW.md`: the working name, the design system and how changes to questions travel.
+
+**Known limits**
+- Phone calls do not use changes from the Questions tab.
+
+**Next**
+- [ ] Choose the name and the form style for the video.
+
+## 15th December 2026: System 2 fills in the forms live
+
+**Done**
+- Added the form filler (`src/form-filler.js`). Sonnet 5.5 listens to the call and fills in the forms.
+- Added a first page that all teams share, with seven questions about the caller.
+- Connected the call page to live typed calls. The simulator also prints the answers as they arrive.
+- The voice model gets notes of what is answered, what is needed and which matters are not recorded.
+- The local server now accepts connections from this computer only. Set `HOST` to change this.
+- Tested on the real models with a simulated caller. The first word arrives in about 0.5 seconds. The right form appears in 2 to 4 seconds.
+- The suite has 52 tests.
+
+**Faults found in the test calls, and corrected**
+- The agent ended a call and did not record the second matter. `end_call` now refuses once.
+- The agent suggested an accident date that the caller did not give. The prompt now forbids this.
+- The agent asked the same question again and again. It now continues and comes back to the question later.
+
+**Decisions**
+- See the decisions log in `docs/OVERVIEW.md`: the shared first page, structured answers, the `end_call` check and typed calls in development only.
+
+**Known limits**
+- If the caller hangs up before the agent records a matter, that matter is lost.
+- The per-call knowledge graph does not exist yet.
+- The Questions tab did not change the questions of the agent. A later entry corrects this.
+
+**Next**
+- [ ] Run all the scenarios in `docs/TEST-CALLS.md`.
+- [ ] Save the forms when the caller hangs up early.
+- [ ] Decide on voice calls from the browser. They need the Twilio account.
+
+## 15th December 2026: Call page prototype
+
+**Done**
+- Built a prototype of the call page at `/`. It plays a sample call, finds the form for the topic and writes the answers on it.
+- Added the Questions tab. It shows the questions for each area of law.
+- Gave each question a short form label and a section in `src/questionnaires.js`.
+- Added two fonts with open licences to `public/fonts/`: Caveat and Public Sans.
+
+**Next**
+- [x] Agree the structure of the Questions tab.
+- [ ] Decide on calls from the browser. The plan excluded them.
+- [x] Connect the page to live typed calls.
+
 ## 15th December 2026: Call flow, instructions and simulator
 
 **Done**

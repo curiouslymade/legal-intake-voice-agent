@@ -77,3 +77,17 @@ test("submitting the same matter twice on a call replaces the record", async () 
   assert.notEqual(store.version(), before);
   store.close();
 });
+
+test("a repeat of the shared page in the answers is ignored, not refused", () => {
+  const input = instructionInput();
+  input.answers.push({ id: "YOU-06", answer: "Redfern Retail Ltd" });
+  assert.ok(!checkInstruction(input, now).answers.some((a) => a.id === "YOU-06"));
+});
+
+test("an optional question that nobody asked is left out", () => {
+  const input = instructionInput();
+  input.answers.push({ id: "EMP-13", answer: "declined" }, { id: "EMP-12", answer: "Contract" });
+  const ids = checkInstruction(input, now).answers.map((a) => a.id);
+  assert.ok(ids.includes("EMP-12") && ids.includes("EMP-14"), "a required question keeps its unknown");
+  assert.ok(!ids.includes("EMP-13"));
+});

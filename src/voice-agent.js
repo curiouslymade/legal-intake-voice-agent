@@ -4,8 +4,32 @@ import { callContext, VOICE_SYSTEM_PROMPT } from "./prompts.js";
 const FALLBACK_LINE = "Sorry, I'm having a little trouble at my end. Could you say that again?";
 const REFUSAL_LINE = "I'm sorry, I can't help with that on this line. Is there anything else about your legal matter I can note down?";
 const MAX_TOOL_ROUNDS = 4;
+// The notes are one turn behind, and the last thing the model reads counts most.
+const CHECK_FIRST = "\n\n[The caller has just said the words above. Cross off what they answer there. Ask only for a [required] answer that is still missing then. If none is missing for any matter, give the summary now.]";
 // Room for a full submit_instruction form. Spoken replies are far shorter.
 const MAX_OUTPUT_TOKENS = 4096;
+
+// The voice model runs without thinking, so now and then it thinks aloud: "The
+// caller is not Chloe, so I should not resume". Nobody says that to a caller, so
+// each sentence is checked before it is spoken.
+const ASIDE =
+  /\bthe caller\b|\bform notes?\b|\bthe resume\b|\b(resume_call|submit_instruction|end_call)\b|^\s*(wait,|so I should(n't| not)\b|I should(n't| not) (ask|resume|call)\b|I need to (say|ask|call)\b|let me correct (course|myself))/i;
+const SENTENCE_END = /[.?!]["'”’)]*\s+|\n+/;
+
+// Splits off every complete sentence, with the space after it.
+function takeSentences(text) {
+  const sentences = [];
+  for (let end; (end = SENTENCE_END.exec(text)); ) {
+    sentences.push(text.slice(0, end.index + end[0].length));
+    text = text.slice(end.index + end[0].length);
+  }
+  return { sentences, rest: text };
+}
+
+export function withoutAsides(text) {
+  const { sentences, rest } = takeSentences(text);
+  return [...sentences, rest].filter((sentence) => !ASIDE.test(sentence)).join("");
+}
 
 // Conversation Relay does not document whether "end" waits for queued speech.
 // So wait for about as long as the goodbye takes to say, plus a margin.
@@ -13,13 +37,14 @@ const MS_PER_SPOKEN_CHARACTER = 70;
 const GOODBYE_MARGIN_MS = 2000;
 export const goodbyeDelay = (spoken) => spoken.length * MS_PER_SPOKEN_CHARACTER + GOODBYE_MARGIN_MS;
 
-// One live phone call. System 1: streams the spoken reply for each caller turn.
+// One live phone call. System 1: streams the spoken reply for each caller turn,
+// one sentence at a time.
 //
 // The history is append-only: an interruption never edits earlier turns. The
 // words the caller actually heard are added as a note on their next turn, which
 // keeps the prompt cache valid.
 export class CallSession {
-  constructor({ callSid, from, send, anthropic, config, log, tools = [], endDelay = goodbyeDelay }) {
+  constructor({ callSid, from, send, anthropic, config, log, tools = [], listener = null, changes, formCode, formOnScreen, earlier, endDelay = goodbyeDelay }) {
     this.callSid = callSid;
     this.from = from;
     this.send = send;
@@ -27,15 +52,17 @@ export class CallSession {
     this.config = config;
     this.log = log;
     this.tools = new Map(tools.map((tool) => [tool.definition.name, tool]));
+    this.listener = listener; // the form filler: it hears both sides and gives notes
     this.endDelay = endDelay;
     this.system = [
       { type: "text", text: VOICE_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-      { type: "text", text: callContext({ firmName: config.firmName, from }) },
+      { type: "text", text: callContext({ firmName: config.firmName, from, changes, formCode, formOnScreen, earlier }) },
     ];
     this.messages = [];
     this.active = null;
     this.lastTurn = Promise.resolve();
     this.endTimer = null;
+    this.saidGoodbye = false;
     this.heardBeforeInterrupt = null;
   }
 
@@ -43,7 +70,7 @@ export class CallSession {
   // first, so a tool call always has its result before the next caller message.
   handlePrompt(voicePrompt) {
     this.cancelActiveTurn();
-    const turn = { cancelled: false, stream: null, spoken: "", endCall: false, startedAt: performance.now() };
+    const turn = { cancelled: false, stream: null, opening: "", spoken: "", endCall: false, startedAt: performance.now() };
     this.active = turn;
     const run = this.lastTurn.then(() => this.startTurn(turn, voicePrompt));
     this.lastTurn = run.catch(() => {});
@@ -55,10 +82,14 @@ export class CallSession {
       ? `[You were interrupted. The caller heard only: "${this.heardBeforeInterrupt}"]\n\n`
       : "";
     this.heardBeforeInterrupt = null;
-    this.messages.push({ role: "user", content: note + voicePrompt });
+    turn.opening = (!turn.cancelled && this.listener?.takeOffer()) || "";
+    const opening = turn.opening ? `[Your reply has already started with: "${turn.opening}" The caller has heard that, and it is correct, so do not mention it. Go on with your next question.]\n\n` : "";
+    this.messages.push({ role: "user", content: (this.listener?.takeNotes() ?? "") + opening + note + voicePrompt + (this.messages.length ? CHECK_FIRST : "") });
+    this.listener?.callerSaid(voicePrompt);
     try {
       if (!turn.cancelled) await this.runTurn(turn);
     } finally {
+      if (turn.spoken) this.listener?.agentSaid(turn.spoken);
       if (this.active === turn) this.active = null;
     }
   }
@@ -96,26 +127,42 @@ export class CallSession {
   }
 
   async runTurn(turn) {
+    if (turn.opening) this.speak(turn, turn.opening);
     for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
       const stream = this.anthropic.messages.stream(this.requestParams());
       turn.stream = stream;
       let spoken = ""; // this round only: earlier rounds are already in the history
+      let pending = ""; // the sentence that the model is still writing
+      const say = (sentence) => {
+        if (!sentence) return;
+        if (ASIDE.test(sentence)) {
+          this.log.warn({ callSid: this.callSid }, "kept back a sentence that was not for the caller");
+          return;
+        }
+        if (turn.spoken === turn.opening) {
+          this.log.info({ callSid: this.callSid, ttftMs: Math.round(performance.now() - turn.startedAt) }, "first words");
+        }
+        if (turn.spoken && !spoken) this.speak(turn, " "); // keep words apart across a tool call
+        spoken += sentence;
+        this.speak(turn, sentence);
+      };
 
       let message;
       try {
         for await (const event of stream) {
           if (turn.cancelled) break;
           if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
-            if (!turn.spoken) {
-              this.log.info({ callSid: this.callSid, ttftMs: Math.round(performance.now() - turn.startedAt) }, "first token");
-            } else if (!spoken) {
-              this.speak(turn, " "); // keep words apart across a tool call
-            }
-            spoken += event.delta.text;
-            this.speak(turn, event.delta.text);
+            const { sentences, rest } = takeSentences(pending + event.delta.text);
+            sentences.forEach(say);
+            pending = rest;
+          } else if (event.type === "content_block_stop") {
+            // The speech is complete. Do not hold it while the model writes a form.
+            say(pending);
+            pending = "";
           }
         }
         if (turn.cancelled) return this.recordSpoken(spoken);
+        say(pending);
         message = await stream.finalMessage();
       } catch (err) {
         if (turn.cancelled || err instanceof Anthropic.APIUserAbortError) return this.recordSpoken(spoken);
@@ -133,16 +180,20 @@ export class CallSession {
         return this.speakAndEnd(turn, spoken, FALLBACK_LINE);
       }
 
-      if (message.content.length) this.messages.push({ role: "assistant", content: message.content });
+      // Keep the history to what was said, or the model copies its own asides.
+      const content = message.content
+        .map((block) => (block.type === "text" ? { ...block, text: withoutAsides(block.text) } : block))
+        .filter((block) => block.type !== "text" || block.text.trim());
+      if (content.length) this.messages.push({ role: "assistant", content });
       if (message.stop_reason !== "tool_use") {
         // Never leave the caller in silence.
-        if (!turn.spoken) return this.speakAndEnd(turn, spoken, FALLBACK_LINE);
+        if (turn.spoken === turn.opening) return this.speakAndEnd(turn, spoken, FALLBACK_LINE);
         return this.finishTurn(turn);
       }
 
       this.messages.push({ role: "user", content: await this.runTools(turn, message.content) });
       if (turn.cancelled) return;
-      if (turn.endCall && turn.spoken) return this.finishTurn(turn);
+      if (turn.endCall && turn.spoken !== turn.opening) return this.finishTurn(turn);
     }
     this.log.warn({ callSid: this.callSid }, "too many tool calls in one turn");
     this.speakAndEnd(turn, "", FALLBACK_LINE);
@@ -151,7 +202,10 @@ export class CallSession {
   finishTurn(turn) {
     if (turn.cancelled) return;
     this.send({ type: "text", token: "", last: true });
-    if (!turn.endCall) return;
+    // A caller who says "thanks, bye" over the goodbye stops the hang-up. If the
+    // answer to that is only another goodbye, the call still ends.
+    this.saidGoodbye = turn.endCall || (this.saidGoodbye && /\bbye\b|goodbye/i.test(turn.spoken) && !turn.spoken.includes("?"));
+    if (!this.saidGoodbye) return;
     this.endTimer = setTimeout(() => this.send({ type: "end" }), this.endDelay(turn.spoken));
   }
 
@@ -185,7 +239,9 @@ export class CallSession {
 
   speakAndEnd(turn, spoken, line) {
     if (turn.cancelled) return this.recordSpoken(spoken);
-    this.send({ type: "text", token: (turn.spoken ? " " : "") + line, last: true });
+    const token = (turn.spoken ? " " : "") + line;
+    turn.spoken += token;
+    this.send({ type: "text", token, last: true });
     this.messages.push({ role: "assistant", content: `${spoken} ${line}`.trim() });
   }
 }

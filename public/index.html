@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{NAME}}</title>
+<link rel="icon" href="data:,">
+<link rel="preload" href="/fonts/poiret-one-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/fonts/jost-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/app.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body data-call="idle" data-look="form">
+
+<header class="top">
+  <p class="wordmark">{{NAME}}</p>
+  <nav class="pages" aria-label="Pages">
+    <a href="#call" aria-current="page">Call</a>
+    <a href="#questions">Questions</a>
+  </nav>
+</header>
+
+<main>
+  <section id="view-call" class="view" aria-label="Call">
+    <div class="welcome">
+      <h1>What’s happened?</h1>
+      <p>Start anywhere. You’ll be asked about anything you leave out, then your answers go to the right team.</p>
+      <div class="actions">
+        <button type="button" class="btn primary" id="start"></button>
+        <button type="button" class="btn" id="sample" hidden>Watch a sample call</button>
+      </div>
+      <form id="open-form">
+        <label for="code">On the phone to us? Enter your code to see your form</label>
+        <div class="actions">
+          <input id="code" class="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000 000" aria-describedby="code-help">
+          <button class="btn">Open my form</button>
+        </div>
+        <p id="code-help" role="status"></p>
+      </form>
+    </div>
+
+    <div class="stage">
+      <div class="transcript" id="transcript" aria-hidden="true"></div>
+      <div class="enter-code" aria-hidden="true">
+        <h2>See your form</h2>
+        <p>Enter the code from your call</p>
+        <input id="sample-code" class="code" type="text" readonly tabindex="-1" placeholder="000 000">
+      </div>
+      <div class="document">
+        <div class="bar">
+          <nav class="form-tabs" id="form-tabs" aria-label="Forms"></nav>
+          <div class="styles" id="styles" role="group" aria-label="Form style"></div>
+        </div>
+        <div class="pile" id="pile"></div>
+      </div>
+    </div>
+    <section class="handoff" id="handoff" aria-label="Where it goes next"></section>
+
+    <div class="dock">
+      <span class="wave" id="wave" aria-hidden="true"></span>
+      <span id="status" role="status">Listening</span>
+      <form id="say" hidden>
+        <input id="words" type="text" autocomplete="off" maxlength="2000" aria-label="What the caller says" placeholder="Type what you’d say">
+        <button type="submit" class="round" aria-label="Say it" title="Say it"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button>
+      </form>
+      <button type="button" id="look" hidden>What next?</button>
+      <button type="button" id="ring-back" hidden>Call back</button>
+      <button type="button" id="again">Start again</button>
+      <button type="button" id="end" class="round" aria-label="End call" title="End call"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg></button>
+    </div>
+
+    <dialog id="before" aria-labelledby="before-title">
+      <form method="dialog">
+        <h2 id="before-title">Before you start</h2>
+        <ul>
+          <li>You’ll be speaking to an AI, not a person.</li>
+          <li>It can’t give legal advice.</li>
+          <li>The firm is fictional, so please don’t use anyone’s real details.</li>
+        </ul>
+        <div class="actions">
+          <button class="btn primary" value="start" autofocus>I understand, start the call</button>
+          <button class="btn" value="cancel">Cancel</button>
+        </div>
+      </form>
+    </dialog>
+    <div class="sr-only" id="spoken" aria-live="polite"></div>
+  </section>
+
+  <section id="view-questions" class="view" aria-label="Questions" hidden>
+    <div class="library">
+      <ul class="areas" id="areas"></ul>
+      <div id="form-editor"></div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

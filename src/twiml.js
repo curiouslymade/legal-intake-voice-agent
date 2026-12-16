@@ -9,11 +9,13 @@ function escapeXml(value) {
     .replace(/'/g, "&apos;");
 }
 
-export function buildTwiml(config, wsToken = "") {
+// `earlier` is the last call from the same number. It changes the greeting, and
+// /ws gets its SID back in the setup message.
+export function buildTwiml(config, wsToken = "", earlier = null) {
   const url = `wss://${config.publicDomain}/ws${wsToken ? `?token=${encodeURIComponent(wsToken)}` : ""}`;
   const attributes = {
     url,
-    welcomeGreeting: welcomeGreeting(config.firmName),
+    welcomeGreeting: welcomeGreeting(config.firmName, earlier),
     language: config.language,
     ttsProvider: config.ttsProvider,
     voice: config.ttsVoice,
@@ -23,5 +25,6 @@ export function buildTwiml(config, wsToken = "") {
   const attrs = Object.entries(attributes)
     .map(([name, value]) => `${name}="${escapeXml(value)}"`)
     .join(" ");
-  return `<?xml version="1.0" encoding="UTF-8"?><Response><Connect><ConversationRelay ${attrs} /></Connect></Response>`;
+  const relay = earlier ? `<ConversationRelay ${attrs}><Parameter name="earlier" value="${escapeXml(earlier.callSid)}" /></ConversationRelay>` : `<ConversationRelay ${attrs} />`;
+  return `<?xml version="1.0" encoding="UTF-8"?><Response><Connect>${relay}</Connect></Response>`;
 }

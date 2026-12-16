@@ -1,10 +1,24 @@
 // A stand-in for the Anthropic client. Each call to messages.stream() plays the
 // next scripted step: a list of stream events, then a final message or an error.
-export function fakeAnthropic(steps) {
+export function fakeAnthropic(steps, fills = []) {
   const requests = [];
+  const fillRequests = [];
   let index = 0;
   return {
     requests,
+    fillRequests,
+    // The form filler. Each call returns the next scripted result, then nothing new.
+    beta: {
+      messages: {
+        async create(params) {
+          fillRequests.push(structuredClone(params));
+          const fill = { matters: [], answers: [], asking: "none", ...fills[fillRequests.length - 1] };
+          if (fill.delayMs) await new Promise((resolve) => setTimeout(resolve, fill.delayMs));
+          if (fill.error) throw fill.error;
+          return { stop_reason: fill.stop_reason ?? "end_turn", content: [{ type: "text", text: JSON.stringify(fill) }], usage: {} };
+        },
+      },
+    },
     messages: {
       stream(params) {
         requests.push(structuredClone(params));
@@ -55,6 +69,8 @@ export const testConfig = {
   voiceModel: "claude-haiku-5-5",
   voiceEffort: "low",
   voiceThinking: "disabled",
+  notesModel: "claude-sonnet-5-5",
+  notesEffort: "low",
 };
 
 export const toolTurn = (name, input, text) => ({

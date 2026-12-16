@@ -31,24 +31,30 @@ Legend: ✅ built and tested · 🔨 in progress · ⬜ planned · ✂️ cut
 |---|---|---|---|
 | Twilio webhook (`/twiml`) with signature check | ✅ | | Returns Conversation Relay TwiML |
 | Per-call WebSocket token | ✅ | | `/ws` refuses connections without one |
-| System 1: Haiku 5.5 streaming replies | ✅ | | Full intake prompt. Not yet tried on the real model |
+| System 1: Haiku 5.5 streaming replies | ✅ | | Full intake prompt. Typed calls on the real model start to reply in about half a second |
 | Interruption handling | ✅ | | Stops generation; tells the model what the caller heard |
 | Fallback and refusal lines | ✅ | | Agent never goes silent on an error |
 | Docker image and Compose (with ngrok) | ✅ | | Smoke-tested in a container |
 | First real phone call | ⬜ | | Waiting for Twilio upgrade and number |
 | Hosted deployment | ⬜ | | Host not chosen yet |
-| Call flow: notice → story → matters → details → questions → wrap-up | 🔨 | | Built. Needs test calls with the real model |
-| Questionnaires, persona and guardrails | 🔨 | | Four practice areas plus other. Needs test calls |
+| Call flow: notice → story → matters → details → questions → one summary → wrap-up | 🔨 | | Three typed calls on the real model reached the end. Needs all scenarios and a real call |
+| Questionnaires, persona and guardrails | 🔨 | | Four practice areas plus other. A simulated call with two matters takes about 4 minutes, down from about 7. Needs live test calls |
 | `submit_instruction` tool and team inboxes | ✅ | | Required answers checked in code. `/inbox` needs a password |
 | Agent ends the call | 🔨 | | Built. The wait for the goodbye is an estimate. Check it on a live call |
 | Text simulator (`npm run simulate`) | ✅ | | Same session, prompt and tools as a real call |
-| System 2: Sonnet 5.5 background worker | ⬜ | | Week 3 |
-| Tell it once (answers filled from the story) | ⬜ | | Week 3 |
+| System 2: Sonnet 5.5 form filler | ✅ | | Listens to both sides and fills in the forms. Typically takes 1 to 3 seconds. The caller does not wait |
+| Tell it once (answers filled from the story) | 🔨 | | The voice model gets notes of what is answered, needed and not recorded. Needs all scenarios |
 | Per-call knowledge graph | ⬜ | | Week 3 |
 | Conflict check | ⬜ | | Week 4 |
 | Limitation clock | ⬜ | | Week 4. Cut first if short of time |
-| Callback recognition | ⬜ | | Week 4 |
+| Callback recognition | ✅ | | A caller who rings back from the same number within 24 hours carries on from the same point. Tested with simulated phone calls on the real models |
 | Follow-up SMS | ⬜ | | Needs SMS sender registration |
+| Call page at `/` | 🔨 | | Transcript on the left, form on the right, in four styles. The caller accepts that this is an AI before a typed call starts. Fills in the forms during a live typed call (`INSECURE_DEV_MODE` only). Also plays a sample call and opens the form of a phone call |
+| Hand-off view | ✅ | | Opens when the caller selects **What next?** after the call. Shows each matter, its priority and its team |
+| Questions tab | 🔨 | | Add, remove or switch off questions, and close an area of law. The browser keeps the changes. Typed calls use them. Phone calls do not yet |
+| Form of a phone call, opened with a code | ✅ | | The agent reads out a six-digit code. The caller enters it on the page and sees the form fill in. Tested with simulated phone calls on the real models. A text message with the code comes later |
+| Typed corrections | ✅ | | The caller selects an answer and types over it. Speech does not replace a typed answer |
+| Early hang-up | ✅ | | Matters that are not recorded go to the team from the form, marked as not confirmed |
 | Testing page and live dashboard | ⬜ | | Week 5 |
 | Latency meter | ⬜ | | Week 5 |
 | Post-call scorecard | ⬜ | | Week 5 |
@@ -104,14 +110,31 @@ As implemented today:
 2. The server checks the `X-Twilio-Signature` header against `TWILIO_AUTH_TOKEN` and the public URL. Unsigned requests get `403`.
 3. The server replies with TwiML: `<Connect><ConversationRelay …>` with the WebSocket URL, a welcome greeting, en-GB language, ElevenLabs voice and Deepgram transcription. The URL carries a token bound to the call SID, valid for 2 minutes.
 4. Conversation Relay speaks the greeting and opens `wss://…/ws?token=…`. The server checks the token, then the `setup` message's `callSid` must match it.
-5. Each finished caller utterance arrives as a `prompt` message. `CallSession` sends the history to Haiku 5.5 and streams each text chunk back as a `text` message (`last: false`), then sends `last: true`.
+5. Each finished caller utterance arrives as a `prompt` message. `CallSession` sends the history to Haiku 5.5 and streams each sentence back as a `text` message (`last: false`), then sends `last: true`.
 6. If the caller talks over the agent, Conversation Relay sends `interrupt` with `utteranceUntilInterrupt`. The server stops the model stream. On the caller's next turn, it adds a note saying which words the caller actually heard. Earlier turns are never edited, so the prompt cache stays valid.
 7. If the model request fails or the model refuses, the agent speaks a fixed fallback line and the call continues.
-8. When the caller confirms the summary of a matter, Haiku calls `submit_instruction`. The code checks the form. If a required answer is missing, the model gets the question IDs back and asks for them. "unknown" and "declined" are valid answers.
+8. Haiku gives one summary of all the matters. When the caller confirms it, Haiku calls `submit_instruction` for each matter. The code checks the form. If a required answer is missing, the model gets the question IDs back and asks for them. "unknown" and "declined" are valid answers.
 9. The instruction is saved, one for each matter on a call. A second submission for the same matter replaces the first. The code picks the team. It also marks the matter urgent if a future date is within 92 days.
-10. After the goodbye, Haiku calls `end_call`. The server waits for about the length of the goodbye, then sends `end`. If the caller speaks first, the call stays open.
+10. After the goodbye, Haiku calls `end_call`. The server waits for about the length of the goodbye, then sends `end`. If the caller speaks first, the call stays open. If the next reply is only another goodbye, the call still ends.
 11. A new caller message waits for the stopped turn to finish. So a tool call always has its result in the history before the next message.
-12. When the WebSocket closes, the session is cleaned up.
+12. `FormFiller` (System 2) hears each turn of the caller and the agent. Sonnet 5.5 returns the matters, the new answers and the question that the agent asks. One request runs at a time, and later turns share the next request.
+13. The answers go on a shared first page and one form for each matter. Only a correction or an addition can replace an answer.
+14. At the next turn, the voice model gets a short note if the forms changed. It lists what is answered, what is needed and which matters are not recorded. The form answers also fill gaps in `submit_instruction`.
+15. If Haiku calls `end_call` before it records each matter, the tool refuses once and names the matters. A second `end_call` ends the call, because the caller may not want a matter passed on.
+16. If System 2 fails, the call continues without it. The next turn catches up.
+17. When the WebSocket closes, the server waits up to 8 seconds for System 2 to hear the last words. It then saves each matter that is not recorded, from the form alone. The inbox shows that the caller did not confirm it. If the caller did not want a matter passed on, it is not saved.
+18. Each phone call has a random six-digit code in `LiveCalls`. From the second turn, the server speaks one fixed sentence with the code before the reply of the agent.
+19. The page sends the code to `/watch`. The server replies with everything so far, then with each new event. The code works until 10 minutes after the call.
+20. A wrong code costs one second and closes the connection. At most 20 connections can try a code at the same time. `/watch` accepts connections from the same site only.
+21. When the caller opens the form, the voice model gets a note that it does not need to read answers back.
+22. When the caller types an answer, the page sends it to the server. The answer stays on the form and speech cannot replace it. The voice model gets the exact spelling. A recorded instruction is saved again with the correction.
+23. `Callbacks` finds the last call from the same number at `/twiml`. If there is one, the greeting asks "Is that Chloe?". The TwiML carries the SID of that call, and `/ws` gets it back in `setup`.
+24. The voice model does not get the details of the earlier call yet. Until somebody confirms, nothing new goes on the form that they can see. A number can belong to several people.
+25. If the caller confirms, Haiku calls `resume_call`. The tool returns the earlier conversation and the answers. The forms continue, and each matter stays in its first record.
+26. If the form of the earlier call is still on a screen, it goes live again. The old code and the new code both open it.
+27. If the line dropped a moment ago and the first call is still open, the server finishes that call first.
+28. `submit_instruction` refuses once if the caller did not hear a summary.
+29. Each sentence of the voice model is checked before it is spoken. A sentence in which the model thinks aloud is kept back and logged.
 
 ### Conversation Relay messages we handle
 
@@ -130,13 +153,26 @@ As implemented today:
 
 | Path | Purpose |
 |---|---|
-| `src/server.js` | Fastify app: `/health`, `/twiml`, `/ws`, `/inbox`. Entry point |
+| `src/server.js` | Fastify app: `/health`, `/twiml`, `/ws`, `/watch`, `/inbox`. Entry point |
 | `src/voice-agent.js` | `CallSession`: one live call. Streaming, interruptions, tool loop, fallbacks |
+| `src/call.js` | Puts one call together: the voice session, the form filler and the tools |
+| `src/form-filler.js` | `FormFiller`: System 2 for one call |
+| `src/callbacks.js` | `Callbacks`: recognises a number that rang before and hands over the earlier call |
+| `src/live-calls.js` | `LiveCalls`: the codes of phone calls. `/watch`: the form of a phone call on a screen |
+| `src/typed-calls.js` | `/talk`: typed calls for the call page. Development only |
 | `src/prompts.js` | Welcome greeting, the voice system prompt (same for every call) and the context of each call |
 | `src/questionnaires.js` | Practice areas, teams and questions. The prompt, form checks and inbox all read from here |
 | `src/tools.js` | `submit_instruction` and `end_call`, with the form checks |
-| `src/store.js` | SQLite store for instructions |
+| `src/store.js` | SQLite store for instructions, and for calls of the last 24 hours |
 | `src/inbox.js` | Team inboxes page and its sign-in |
+| `src/changes.js` | Checks and applies changes from the Questions tab for one call |
+| `src/pages.js` | Serves the files in `public/` and the questionnaires |
+| `public/app.js` | Starts and ends calls, and changes the page and the form style |
+| `public/call-page.js` | The forms and the transcript during a call |
+| `public/handoff.js` | The view of where each matter goes after the call |
+| `public/questions.js` | Questions tab |
+| `public/shared.js` | Questionnaires and changes that the other page files use |
+| `public/sample-call.js` | The scripted sample call |
 | `src/simulator.js` | Typed calls in the terminal |
 | `src/twiml.js` | Builds the Conversation Relay TwiML |
 | `src/security.js` | Twilio signature check; per-call WebSocket tokens |
@@ -158,6 +194,10 @@ All settings are environment variables. [`.env.example`](../.env.example) lists 
 | Effort | `low` | Shorter time to first word |
 | Thinking | `disabled` | No silent pause before speech |
 | Max output | 4,096 tokens | Room for a full instruction form. Spoken replies are short |
+| Form filler model | `claude-sonnet-5-5` | Stronger model, in the background. If it declines a request, the API retries on another model |
+| Form filler effort | `low`, no thinking | The forms must keep up with the conversation |
+| Name | `Oncetold` | Set `FIRM_NAME` to change it on the page and in the greeting. Working name |
+| Host | `127.0.0.1`, or `0.0.0.0` in Docker | A local server is not open to the network |
 | Language | `en-GB` | British English recognition and voice |
 | Voice | ElevenLabs `Fahco4VZzobUeiPqni1S` | Twilio's default en-GB ElevenLabs voice. To be chosen properly |
 | Transcription | Deepgram | Conversation Relay default |
@@ -198,6 +238,23 @@ Newest first. Add a row whenever we choose between real options. Never delete ro
 
 | Date | Decision | Why | Rejected |
 |---|---|---|---|
+| 16 Dec 2026 | A caller who rings back must say who they are before the earlier call is used | Several people can share a number. The greeting gives a first name and nothing more | Continue at once on the number alone |
+| 16 Dec 2026 | Keep a call for 24 hours | Enough for a dropped line or a forgotten detail, and personal data does not stay longer than necessary. Instructions stay | Keep every call |
+| 16 Dec 2026 | Check each sentence before it is spoken | The voice model runs without thinking and sometimes reasoned aloud. The check adds about 0.1 seconds | Turn thinking on, which adds a silence |
+| 16 Dec 2026 | The server speaks the code sentence | The model repeated the instruction to the caller | A note that asks the model to say it |
+| 16 Dec 2026 | The agent reads out a code that opens the form | A person on the phone does not have the page open. A spoken code needs no SMS registration. A text message can carry the same code later | Text message only; no form for phone calls |
+| 16 Dec 2026 | (Superseded) A note in the conversation tells the agent to offer the code | With a rule in the prompt only, the agent did not offer it in a test call | A rule in the prompt only |
+| 16 Dec 2026 | What the caller types always wins | Speech recognition gets names wrong, and the caller knows the correct spelling | The last answer wins |
+| 16 Dec 2026 | One summary at the end, and no read-back of each answer | The long test call took about 7 minutes, and much of it was checks and thanks | A summary for each matter |
+| 16 Dec 2026 | Save unfinished matters after a hang-up, marked as not confirmed | The team can call back. Before, the matter was lost | Keep only confirmed matters |
+| 15 Dec 2026 | The caller accepts a short notice before a typed call | A person must know that this is an AI before the call starts. Small text on the page was easy to miss | Small text under the buttons |
+| 15 Dec 2026 | Working name Oncetold | The caller tells the story once. A quick web search found no product with this name. Not a trademark check | Wordfall, Saidwell, Earshot, Spoken For |
+| 15 Dec 2026 | Call page uses the Day theme of the Two Moons design system | One style with our other work. Tracked changes suit corrected answers | Handwriting and turning pages |
+| 15 Dec 2026 | Changes to questions travel with each typed call | No accounts or shared settings are necessary for the demonstration | Saved settings on the server |
+| 15 Dec 2026 | One form for each area of law, after one shared first page | The caller gives names and contact details once | One form for each type of problem |
+| 15 Dec 2026 | The form filler sends one structured answer and the code applies it | Simple to check and test. The page, the notes and the tools use the same forms | The form filler calls tools |
+| 15 Dec 2026 | `end_call` refuses once if a matter is not recorded | In a test call, the agent said goodbye and did not record the second matter | A rule in the prompt only |
+| 15 Dec 2026 | Typed calls on the page work only in development | They spend API credit without a Twilio signature | Typed calls on the public page |
 | 15 Dec 2026 | One prompt holds the whole call flow | Callers jump between matters; one cached prompt is fast and simple | A separate prompt for each stage, as in November |
 | 15 Dec 2026 | Code checks each instruction, picks the team and catches close dates | The model can miss a question; the code cannot | Trusting the form as the model fills it |
 | 15 Dec 2026 | Callers hear the AI and transcript notice, then carry on if they are happy to | The story starts in the first reply | A separate yes or no question first |
