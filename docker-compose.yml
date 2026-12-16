@@ -1,5 +1,5 @@
 # Local development.
-#   docker compose up --build                     app only, on http://localhost:8080
+#   docker compose up --build                     app only, on http://localhost:8080 (PORT in .env changes it)
 #   docker compose --profile tunnel up --build    app + ngrok on your fixed PUBLIC_DOMAIN
 services:
   app:
@@ -8,8 +8,13 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      # Fixed inside the container, whatever .env says. PORT in .env sets the port on this computer.
+      HOST: 0.0.0.0
+      PORT: 8080
+      DATA_DIR: /data
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${PORT:-8080}:8080"
     volumes:
       - app-data:/data
     restart: unless-stopped

@@ -40,3 +40,19 @@ export function verifyWsToken(secret, token, { now = Date.now() } = {}) {
   if (Number(expires) < Math.floor(now / 1000)) return null;
   return callSid;
 }
+
+// Another website must not be able to open a WebSocket from the user's browser.
+export function sameOrigin(request) {
+  try {
+    return new URL(request.headers.origin).host === request.headers.host;
+  } catch {
+    return false;
+  }
+}
+
+// Refuse a WebSocket: send the close frame, then drop the connection if the
+// client never completes the close handshake.
+export function rejectSocket(socket) {
+  socket.close(1008, "Unauthorised");
+  setTimeout(() => socket.terminate(), 1000).unref();
+}

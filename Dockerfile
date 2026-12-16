@@ -9,6 +9,7 @@ RUN npm ci --omit=dev --no-audit --no-fund
 
 FROM node:24-alpine
 ENV NODE_ENV=production \
+    HOST=0.0.0.0 \
     PORT=8080 \
     DATA_DIR=/data
 WORKDIR /app
@@ -16,6 +17,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
 COPY src ./src
+COPY public ./public
 
 # Call history and callback memory live on a volume so they survive restarts.
 RUN mkdir -p /data && chown node:node /data

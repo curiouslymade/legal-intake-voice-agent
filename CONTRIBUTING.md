@@ -26,7 +26,7 @@ A pull request is ready to merge when:
 
 - [ ] CI is green (tests pass, Docker image builds).
 - [ ] New behaviour has tests. Bugs get a test that failed before the fix.
-- [ ] **`docs/OVERVIEW.md` is updated:** status table, anything in sections 2–7 that changed, a decisions log row for any real choice, and a development log line.
+- [ ] **`docs/OVERVIEW.md` is updated:** status table, anything in sections 2–7 that changed, a decisions log row for any real choice, and an entry in `docs/DEVLOG.md`.
 - [ ] Every new setting is in `.env.example`, with a comment.
 - [ ] No secrets, real personal data or real firm names anywhere, including test fixtures.
 - [ ] New npm packages were safety-checked and are noted in the pull request.
@@ -62,7 +62,7 @@ Then set your test number's **A call comes in** webhook to `https://<your-ngrok-
 
 ## Staying in sync
 
-- **Before starting work:** pull `main`, read the development log and open pull requests.
+- **Before starting work:** pull `main`, read `docs/DEVLOG.md` and open pull requests.
 - **Decisions:** if we choose between real options, it goes in the decisions log in the same pull request. Chat is not a record.
 - **Blocked?** Add the `blocked` label and say what you're waiting for.
 - **Weekly check-in** (15 minutes): look at the milestone, move anything that won't make it, agree the next week's split.

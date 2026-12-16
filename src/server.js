@@ -5,24 +5,32 @@ import fastifyWs from "@fastify/websocket";
 import Anthropic from "@anthropic-ai/sdk";
 import { loadConfig } from "./config.js";
 import { buildTwiml } from "./twiml.js";
-import { createWsToken, validateTwilioSignature, verifyWsToken } from "./security.js";
-import { CallSession } from "./voice-agent.js";
+import { createWsToken, rejectSocket, validateTwilioSignature, verifyWsToken } from "./security.js";
+import { createCall } from "./call.js";
+import { callerKey, Callbacks } from "./callbacks.js";
+import { registerTypedCalls } from "./typed-calls.js";
+import { openStore } from "./store.js";
+import { registerInbox } from "./inbox.js";
+import { registerPages } from "./pages.js";
+import { LiveCalls, registerWatch } from "./live-calls.js";
+import { welcomeGreeting } from "./prompts.js";
 
-// Refuse a WebSocket: send the close frame, then drop the connection if the
-// client never completes the close handshake.
-function rejectSocket(socket) {
-  socket.close(1008, "Unauthorised");
-  setTimeout(() => socket.terminate(), 1000).unref();
-}
+const MAX_MESSAGE_BYTES = 64 * 1024;
 
 const maskNumber = (number = "") => (number.length > 4 ? `***${number.slice(-4)}` : number);
 
-export async function buildServer({ config, anthropic, logger = true }) {
+export async function buildServer({ config, anthropic, store, logger = true }) {
   const app = Fastify({ logger });
   await app.register(fastifyFormBody);
-  await app.register(fastifyWs);
+  await app.register(fastifyWs, { options: { maxPayload: MAX_MESSAGE_BYTES } });
 
   const sessions = new Map();
+  registerInbox(app, { config, store });
+  registerPages(app, { config });
+  const liveCalls = new LiveCalls();
+  registerWatch(app, { liveCalls });
+  const callbacks = new Callbacks({ store });
+  registerTypedCalls(app, { config, anthropic, store, callbacks });
 
   app.get("/health", { logLevel: "warn" }, async () => ({ status: "ok", activeCalls: sessions.size }));
 
@@ -47,7 +55,8 @@ export async function buildServer({ config, anthropic, logger = true }) {
       }
       const callSid = params.CallSid ?? request.query.CallSid ?? "";
       const token = config.wsTokenSecret && callSid ? createWsToken(config.wsTokenSecret, callSid) : "";
-      return reply.type("text/xml").send(buildTwiml(config, token));
+      const earlier = callbacks.find(callerKey(params.From ?? request.query.From));
+      return reply.type("text/xml").send(buildTwiml(config, token, earlier));
     },
   });
 
@@ -64,8 +73,10 @@ export async function buildServer({ config, anthropic, logger = true }) {
       }
 
       let session = null;
+      let live = null; // the same call, on the caller's screen
       const send = (message) => {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
+        if (message.type === "text") live?.agentSaid(message);
       };
 
       socket.on("message", (raw) => {
@@ -78,25 +89,48 @@ export async function buildServer({ config, anthropic, logger = true }) {
         }
 
         switch (message.type) {
-          case "setup":
+          case "setup": {
             if (expectedCallSid && message.callSid !== expectedCallSid) {
               request.log.warn("rejected /ws: call SID does not match token");
               rejectSocket(socket);
               return;
             }
-            session = new CallSession({
+            if (session) return;
+            const key = callerKey(message.from);
+            const earlier = callbacks.find(key, message.customParameters?.earlier ?? ""); // only if the greeting said so
+            live = liveCalls.open({
+              callSid: message.callSid,
+              greeting: welcomeGreeting(config.firmName, earlier),
+              onJoin: () => session.formOpened(),
+              onEdit: (id, text) => session.edit(id, text),
+            });
+            session = createCall({
+              formCode: live.code,
+              callbacks,
+              callerKey: key,
+              earlier,
+              onResumed: (callSid) => {
+                request.log.info({ callSid: message.callSid, earlier: callSid }, "caller rang back and carried on");
+                return liveCalls.resume(live, callSid);
+              },
+              onForm: (event) => live.form(event),
               callSid: message.callSid,
               from: message.from,
               send,
               anthropic,
               config,
               log: request.log,
+              store,
+              onSubmitted: ({ reference, team, urgent }) =>
+                request.log.info({ callSid: message.callSid, reference, team, urgent }, "instruction recorded"),
             });
             sessions.set(message.callSid, session);
             request.log.info({ callSid: message.callSid, from: maskNumber(message.from) }, "call connected");
             break;
+          }
           case "prompt":
             if (!session) return;
+            live.callerSaid(message.voicePrompt);
             session.handlePrompt(message.voicePrompt).catch((err) => {
               request.log.error({ err, callSid: session.callSid }, "turn failed");
             });
@@ -114,7 +148,7 @@ export async function buildServer({ config, anthropic, logger = true }) {
 
       socket.on("close", () => {
         if (!session) return;
-        session.close();
+        session.close().then(() => liveCalls.end(live));
         sessions.delete(session.callSid);
         request.log.info({ callSid: session.callSid }, "call ended");
       });
@@ -126,9 +160,11 @@ export async function buildServer({ config, anthropic, logger = true }) {
 
 async function main() {
   const config = loadConfig();
+  const store = openStore(config.dataDir);
   const app = await buildServer({
     config,
     anthropic: new Anthropic(),
+    store,
     logger: {
       level: config.logLevel,
       // Log the path only: the /ws query string carries the call's token.
@@ -142,12 +178,13 @@ async function main() {
   const shutdown = async (signal) => {
     app.log.info({ signal }, "shutting down");
     await app.close();
+    store.close();
     process.exit(0);
   };
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
 
-  await app.listen({ host: "0.0.0.0", port: config.port });
+  await app.listen({ host: config.host, port: config.port });
   app.log.info(`Twilio webhook: https://${config.publicDomain}/twiml`);
 }
 

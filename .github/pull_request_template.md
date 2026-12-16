@@ -10,7 +10,7 @@
 
 - [ ] CI is green
 - [ ] Tests added or updated
-- [ ] `docs/OVERVIEW.md` updated (status, architecture/config if changed, decisions log, development log)
+- [ ] `docs/OVERVIEW.md` updated (status, architecture/config if changed, decisions log) and `docs/DEVLOG.md` entry
 - [ ] New settings added to `.env.example`
 - [ ] No secrets, real personal data or real firm names
 - [ ] New packages (if any) safety-checked and listed here

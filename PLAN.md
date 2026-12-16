@@ -35,7 +35,7 @@ Builds on Paul's November 2026 proof of concept (`C:\Projects\Archive\Agentic Le
 Checked twice: once against the Official Rules, once against the About, Resources and FAQ pages.
 
 ### Eligibility and entry
-- [ ] Registered on Devpost ("Join Hackathon")
+- [x] Registered on Devpost ("Join Hackathon")
 - [x] Adult, UK resident (not an excluded territory), no link to Twilio, Devpost or a judge's employer
 - [x] No funding or contract from Twilio or Devpost (promo code is open to all)
 
@@ -263,15 +263,15 @@ Write the script first. Record logged in. Cut dead air. No music unless royalty-
 1. Can a cloned or custom ElevenLabs voice be used through Conversation Relay? (Ask at office hours.)
 2. Does Twilio Conversation Memory work with Conversation Relay, and is it worth using over our own store?
 3. Are ElevenLabs and Deepgram usage billed through Twilio credits? (Check Twilio pricing.)
-4. Project name.
-5. Persistence choice (SQLite or Postgres) and graph rendering library: check packages before installing.
+4. ~~Project name.~~ Decided 15 December: Twilio Hackathon.
+5. Persistence: SQLite, decided 15 December. Graph rendering library: check packages before installing.
 
 ## 12. Actions this week
 
-- [ ] Register on Devpost (today)
-- [ ] Create the Twilio account and request the promo code by 17 Dec (track + 1–2 sentence description)
+- [x] Register on Devpost
+- [x] Create the Twilio account and request the promo code by 17 Dec (track + 1–2 sentence description). Waiting for the code
 - [ ] When the code arrives: upgrade, buy a US number, start SMS sender registration (ask in the Discord which route suits a UK entrant)
-- [ ] Anthropic API: payment method, spend limit, check the rate-limit tier
+- [ ] Anthropic API: API key created. Still to confirm: spend limit and rate-limit tier
 - [ ] Free ngrok account with a reserved static domain
 - [ ] Hosting account with a payment card; first deployment by 20 Dec
 - [ ] Private GitHub repo with secret scanning on

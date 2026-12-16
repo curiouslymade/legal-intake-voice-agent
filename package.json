@@ -7,10 +7,11 @@
   "private": true,
   "license": "MIT",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13"
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/server.js",
+    "simulate": "node --env-file-if-exists=.env --disable-warning=ExperimentalWarning src/simulator.js",
     "test": "node --test"
   },
   "dependencies": {
