@@ -2,6 +2,10 @@ import { NO_CHANGES, questionsOn } from "./changes.js";
 import { EVERY_CALL, WORK_TYPES } from "./questionnaires.js";
 
 const URGENT_WINDOW_DAYS = 92;
+// A hearing or a deadline this close goes on the fast track: a call back within the hour.
+const FAST_TRACK_DAYS = 7;
+const MAX_REFERENCE_TRIES = 2;
+export const NOT_ASKED_URGENT = "Not asked (urgent call)";
 const DAY_MS = 24 * 60 * 60 * 1000;
 const PARTIAL_DATE = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/;
 
@@ -53,6 +57,10 @@ const submitInstructionDefinition = {
       },
       urgency: { type: "string", enum: ["urgent", "standard"] },
       urgency_reason: text("Short reason if urgent, with the date."),
+      fast_track: {
+        type: "boolean",
+        description: "true only for the urgent fast track: a hearing, eviction, arrest or deadline in the next few days. Questions that you did not ask may then be left out.",
+      },
       advice_requested: text("Any question the caller asked about advice, chances, time limits or fees, so that the team can answer it."),
     },
     required: [
@@ -78,9 +86,25 @@ const endCallDefinition = {
 
 const resumeCallDefinition = {
   name: "resume_call",
-  description: "Gets the earlier call from the same number, so that you can carry on from there. Call it only when this number rang before and the caller has confirmed that it was them.",
-  input_schema: { type: "object", properties: {}, additionalProperties: false },
+  description:
+    "Gets an earlier call, so that you can carry on from there. Call it when this number rang before and the caller has confirmed that it was them, or when the caller gives the three-word reference of an earlier call.",
+  input_schema: {
+    type: "object",
+    properties: { reference: text("The three words that the caller said, if they gave a reference. Leave it out otherwise.") },
+    additionalProperties: false,
+  },
 };
+
+const switchLanguageDefinition = (languages) => ({
+  name: "switch_language",
+  description: "Changes the language that the caller hears and that the phone line listens for. Call it, with no words before it, when the caller asks for one of these languages or speaks one of them.",
+  input_schema: {
+    type: "object",
+    properties: { language: { type: "string", enum: languages, description: "The language code, from the list in \"This call\"." } },
+    required: ["language"],
+    additionalProperties: false,
+  },
+});
 
 const NOT_ASKED = /^(unknown|declined|none|n\/a|not (applicable|asked|known|discussed|mentioned|stated))\.?$/i;
 
@@ -89,11 +113,11 @@ const clean = (value) => (typeof value === "string" ? value.trim() : "");
 
 // The first date within the window from now on, if any. A month or a year on
 // its own is too vague to judge here, so the model's own view stands.
-function closeFutureDate(keyDates, now) {
+function closeFutureDate(keyDates, now, windowDays = URGENT_WINDOW_DAYS) {
   const today = Date.parse(now.toISOString().slice(0, 10));
   return keyDates.find(({ date }) => {
     const days = date.length === 10 ? (Date.parse(date) - today) / DAY_MS : NaN;
-    return days >= 0 && days <= URGENT_WINDOW_DAYS;
+    return days >= 0 && days <= windowDays;
   });
 }
 
@@ -125,8 +149,11 @@ export function checkInstruction(input, now = new Date(), known = [], changes = 
   const type = Object.hasOwn(WORK_TYPES, input?.work_type ?? "") ? WORK_TYPES[input.work_type] : null;
   if (!type) throw new Error(`work_type must be one of: ${Object.keys(WORK_TYPES).join(", ")}.`);
 
+  // On the fast track, the agent asks only for a name, a number and the date.
+  const fastTrackAsked = input?.fast_track === true;
   const problems = [];
   for (const field of ["caller_name", "caller_phone", "caller_email", "matter_summary"]) {
+    if (fastTrackAsked && field === "caller_email" && !isText(input[field])) continue;
     if (!isText(input[field])) problems.push(`${field} is missing. Ask for it, or use "declined".`);
   }
   if (!["individual", "business"].includes(input.client_type)) problems.push('client_type must be "individual" or "business".');
@@ -150,6 +177,7 @@ export function checkInstruction(input, now = new Date(), known = [], changes = 
   const foreign = [...given.keys()].filter((id) => !ids.has(id) && !shared.has(id));
   if (foreign.length) problems.push(`These IDs do not belong to ${input.work_type}: ${foreign.join(", ")}.`);
   const missing = questions.filter((q) => q.need === "required" && !given.has(q.id)).map((q) => q.id);
+  if (fastTrackAsked) for (const id of missing.splice(0)) given.set(id, NOT_ASKED_URGENT);
   if (missing.length) {
     problems.push(`Required answers are missing: ${missing.join(", ")}. Use what the caller already said, or ask. Use "unknown" if they do not know.`);
   }
@@ -162,14 +190,15 @@ export function checkInstruction(input, now = new Date(), known = [], changes = 
 
   // The model can mark a matter urgent. It cannot miss a close future date.
   const close = closeFutureDate(keyDates, now);
-  const urgent = input.urgency === "urgent" || Boolean(close);
+  const fastTrack = fastTrackAsked || Boolean(closeFutureDate(keyDates, now, FAST_TRACK_DAYS));
+  const urgent = input.urgency === "urgent" || Boolean(close) || fastTrack;
   const reason = clean(input.urgency_reason) || (close ? `${close.event}: ${close.date}` : "");
 
   return {
     team: type.team,
     callerName: clean(input.caller_name),
     callerPhone: clean(input.caller_phone),
-    callerEmail: clean(input.caller_email),
+    callerEmail: clean(input.caller_email) || (fastTrackAsked ? NOT_ASKED_URGENT : ""),
     clientType: input.client_type,
     organisation: clean(input.organisation),
     otherParties,
@@ -178,6 +207,7 @@ export function checkInstruction(input, now = new Date(), known = [], changes = 
     keyDates: keyDates.map(({ event, date }) => ({ event: event.trim(), date })),
     urgent,
     urgencyReason: urgent ? reason : "",
+    fastTrack,
     adviceRequested: clean(input.advice_requested).replace(/^(none|nothing|no|n\/a)\.?$/i, ""),
   };
 }
@@ -185,8 +215,8 @@ export function checkInstruction(input, now = new Date(), known = [], changes = 
 // Checks an instruction from the voice model and saves it. Saving the same
 // matter again on one call replaces the earlier record. `recordId` gives the
 // call that the records belong to, if the caller rang back to carry on.
-export function saveInstruction(input, { store, changes, known = () => [], typed, accepted, recordId, callSid, from }) {
-  const data = checkInstruction(input, new Date(), known(input?.work_type), changes, typed);
+export function saveInstruction(input, { store, changes, known = () => [], typed, accepted, recordId, callSid, from, reference = () => "" }) {
+  const data = { ...checkInstruction(input, new Date(), known(input?.work_type), changes, typed), referenceWords: reference() };
   accepted?.set(input.work_type, input);
   return store.saveInstruction({ callSid: recordId?.() ?? callSid, callerNumber: from, workType: input.work_type, data });
 }
@@ -226,8 +256,11 @@ export function draftInstruction({ workType, answers, from = "", changes = NO_CH
 }
 
 // The tools for one call. `onSubmitted` runs after each instruction is saved.
-export function createIntakeTools({ unrecorded = () => [], onSubmitted = () => {}, onDeclined = () => {}, resume = async () => null, summaryMissing = () => false, ...saving }) {
+// `languages` lists the languages of the line, its own first. With more than
+// one, the agent can change with `switchLanguage(code)`.
+export function createIntakeTools({ unrecorded = () => [], onSubmitted = () => {}, onDeclined = () => {}, resume = async () => null, summaryMissing = () => false, languages = [], switchLanguage = () => {}, ...saving }) {
   let reminded = false;
+  let referenceTries = 0; // a caller may mishear their own words, but nobody may guess
   return [
     {
       definition: submitInstructionDefinition,
@@ -237,7 +270,13 @@ export function createIntakeTools({ unrecorded = () => [], onSubmitted = () => {
         }
         const instruction = saveInstruction(input, { ...saving, ...context });
         onSubmitted(instruction);
-        return { recorded: true, team: instruction.team, urgent: instruction.urgent };
+        return {
+          recorded: true,
+          team: instruction.team,
+          urgent: instruction.urgent,
+          ...(instruction.fastTrack && { fast_track: true }),
+          ...(instruction.referenceWords && { reference_words: instruction.referenceWords }),
+        };
       },
     },
     {
@@ -259,11 +298,38 @@ export function createIntakeTools({ unrecorded = () => [], onSubmitted = () => {
     },
     {
       definition: resumeCallDefinition,
-      async run() {
-        const earlier = await resume();
-        if (!earlier) throw new Error("There is no earlier call to carry on with. Say nothing about it, and ask what has happened.");
-        return earlier;
+      async run(input) {
+        const reference = typeof input?.reference === "string" ? input.reference.trim() : "";
+        if (reference && ++referenceTries > MAX_REFERENCE_TRIES) {
+          throw new Error("Do not try another reference on this call. Say that you cannot find it, and ask what has happened.");
+        }
+        const earlier = await resume(reference);
+        if (earlier) return earlier;
+        if (reference) {
+          throw new Error(
+            "No call from the last 24 hours has that reference. Say that you cannot find it, and ask the caller to say the three words again, or to tell you what has happened. Do not guess the words.",
+          );
+        }
+        throw new Error("There is no earlier call to carry on with. Say nothing about it, and ask what has happened.");
       },
     },
+    ...(languages.length > 1
+      ? [
+          {
+            definition: switchLanguageDefinition(languages),
+            async run({ language } = {}) {
+              if (!languages.includes(language)) throw new Error(`language must be one of: ${languages.join(", ")}.`);
+              switchLanguage(language);
+              return {
+                language,
+                next:
+                  language === languages[0]
+                    ? "Speak this language from now on."
+                    : "Speak only this language from now on, and ask your last question again in it. Still call submit_instruction in English.",
+              };
+            },
+          },
+        ]
+      : []),
   ];
 }

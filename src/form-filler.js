@@ -1,7 +1,7 @@
 import { FORMS, NO_CHANGES, questionsOn } from "./changes.js";
 import { EVERY_CALL, renderQuestionnaires, renderSignals, WORK_TYPES } from "./questionnaires.js";
 import { spokenCode } from "./live-calls.js";
-import { callContext, welcomeGreeting } from "./prompts.js";
+import { callContext, languageName, welcomeGreeting } from "./prompts.js";
 
 const MAX_ANSWER_LENGTH = 200;
 const REQUEST_TIMEOUT_MS = 20_000;
@@ -17,6 +17,7 @@ const SYSTEM_PROMPT = `You fill in the forms for a UK law firm's intake line. A 
 
 # Answers
 - Take an answer from anything the caller has said, above all from their opening story. Use the agent's words only when the caller confirms them.
+- Always write answers in English, even when the call is in another language. Copy the quote in the caller's own language.
 - Write as a person would on a paper form: a few words, no full sentences, at most about eight words. For example "Store supervisor, since June 2023".
 - Write dates as day, month and year, such as "30 October 2026". Work out the date from phrases such as "last Friday". If you are not sure of the year, leave it out.
 - An answer about one matter does not answer another. "No other deadlines" answers only the shared page.
@@ -222,6 +223,13 @@ export class FormFiller {
     return true;
   }
 
+  // The call changed language. The spoken code is in English, so it is not
+  // offered in another language.
+  languageChanged(code) {
+    this.transcript.push({ who: "note", text: `The call changed to ${languageName(code)}.` });
+    if (code !== this.config.languages?.[0]) this.codeToOffer = "";
+  }
+
   // The caller opened the form on a screen.
   formOpened() {
     this.codeToOffer = "";
@@ -317,13 +325,14 @@ export class FormFiller {
         .join(" ");
     const done = list((q) => this.answers.has(q.id));
     const open = list((q) => q.need === "required" && !this.answers.has(q.id));
+    const left = forms.flatMap(([, questions]) => questions).filter((q) => q.need === "required" && !this.answers.has(q.id)).length;
     const unrecorded = this.unrecorded().map((type) => WORK_TYPES[type].label);
     const typed = forms.flatMap(([, questions]) => questions).filter((q) => this.justTyped.has(q.id));
     const spelling = typed.length ? ` The caller typed these on the form, so use this exact spelling and do not check it: ${typed.map((q) => `${q.label}: ${this.typed.get(q.id)}`).join("; ")}.` : "";
     const news = this.newsForAgent ? ` ${this.newsForAgent}` : "";
     this.justTyped.clear();
     this.newsForAgent = "";
-    return `[Form notes. Answered: ${done || "nothing yet."} Still needed: ${open || "nothing."} Matters not recorded yet: ${unrecorded.join(", ") || "none"}.${news}${spelling}]\n\n`;
+    return `[Form notes. Answered: ${done || "nothing yet."} Still needed: ${open || "nothing."} Answers left: ${left}. Matters not recorded yet: ${unrecorded.join(", ") || "none"}.${news}${spelling}]\n\n`;
   }
 
   markRecorded(workType) {

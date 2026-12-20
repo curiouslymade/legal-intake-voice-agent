@@ -1,4 +1,5 @@
 import { NO_CHANGES, questionsOn } from "./changes.js";
+import { findReference, newReference } from "./reference.js";
 import { FormFiller, renderTranscript } from "./form-filler.js";
 import { createIntakeTools, draftInstruction, saveInstruction } from "./tools.js";
 import { CallSession } from "./voice-agent.js";
@@ -15,9 +16,17 @@ const LAST_WORDS_MS = 8000;
 // If they confirm that it was them, this call carries on from there. Then
 // `onResumed(callSid)` says whether a screen already has the forms.
 //
+// A caller can also carry on from any number with the three-word reference of
+// the earlier call, which the agent tells them at the end.
+//
 // `silenceMs` and `maxCallMs` are the limits of a phone call (see CallSession).
-export function createCall({ callSid, from, send, anthropic, config, store, log, endDelay, silenceMs, maxCallMs, changes = NO_CHANGES, formCode, formOnScreen, callbacks, callerKey = "", earlier = null, onResumed = () => ({}), onForm = () => {}, onSubmitted = () => {} }) {
+// `keypad` means that the caller can type digits on their phone.
+export function createCall({ callSid, from, send, anthropic, config, store, log, endDelay, silenceMs, maxCallMs, keypad = false, changes = NO_CHANGES, formCode, formOnScreen, callbacks, callerKey = "", earlier = null, onResumed = () => ({}), onForm = () => {}, onSubmitted = () => {} }) {
   let recordId = callSid; // the first call, if the caller rang back: one record for each matter
+  let reference = newReference(); // the reference of that first call
+  // A withheld number is remembered too, so that the reference can find the call.
+  // The key matches no number, so nobody else's call can find it.
+  const memoryKey = callerKey || `withheld:${callSid}`;
   let resumed = false;
   let held = earlier ? [] : null; // until we know who is calling, nothing goes on the form that they can see
   let turns = 0;
@@ -39,7 +48,7 @@ export function createCall({ callSid, from, send, anthropic, config, store, log,
   let declined = false;
   let closing = null;
 
-  const saving = { store, changes, known: (workType) => filler.answersFor(workType), typed: filler.typed, accepted, recordId: () => recordId, callSid, from };
+  const saving = { store, changes, known: (workType) => filler.answersFor(workType), typed: filler.typed, accepted, recordId: () => recordId, reference: () => reference, callSid, from };
   const session = new CallSession({
     callSid,
     from,
@@ -50,6 +59,7 @@ export function createCall({ callSid, from, send, anthropic, config, store, log,
     endDelay,
     silenceMs,
     maxCallMs,
+    keypad,
     listener: filler,
     changes,
     formCode,
@@ -60,10 +70,18 @@ export function createCall({ callSid, from, send, anthropic, config, store, log,
       resume,
       summaryMissing,
       unrecorded: () => filler.unrecorded(),
+      languages: config.languages ?? [],
+      switchLanguage: (code) => {
+        // Conversation Relay has a <Language> for each code (see twiml.js), so the code is enough.
+        send({ type: "language", ttsLanguage: code, transcriptionLanguage: code });
+        session.language = code;
+        filler.languageChanged(code);
+        log.info({ callSid, language: code }, "caller changed the language");
+      },
       onDeclined: () => (declined = true),
       onSubmitted: (instruction) => {
         filler.markRecorded(instruction.workType);
-        show({ type: "sent", workType: instruction.workType, urgent: instruction.urgent });
+        show({ type: "sent", workType: instruction.workType, urgent: instruction.urgent, ...(instruction.fastTrack && { fastTrack: true }) });
         onSubmitted(instruction);
       },
     }),
@@ -73,22 +91,22 @@ export function createCall({ callSid, from, send, anthropic, config, store, log,
   // each batch of changes.
   let writing = null;
   function remember() {
-    if (!callerKey || !callbacks) return;
+    if (!callbacks) return;
     writing ??= setImmediate(write);
   }
   function write() {
     clearImmediate(writing);
     writing = null;
-    if (!callerKey || !callbacks || held) return;
+    if (!callbacks || held) return;
     // Nothing to carry on with yet. Do not hide an earlier call behind a bare "hello".
     if (!filler.matters.length && (!filler.answers.size || (earlier && !resumed))) return;
     const { recorded, ...forms } = filler.snapshot();
     const confirmed = recorded.filter((workType) => !drafts.has(workType));
     try {
       store.rememberCall({
-        caller: callerKey,
+        caller: memoryKey,
         callSid,
-        state: { ...forms, recorded: confirmed, finished: confirmed.length > 0 && confirmed.length === filler.matters.length, recordId, accepted: [...accepted], drafts: [...drafts] },
+        state: { ...forms, recorded: confirmed, finished: confirmed.length > 0 && confirmed.length === filler.matters.length, recordId, reference, accepted: [...accepted], drafts: [...drafts] },
       });
     } catch (err) {
       log.error({ callSid, err }, "could not remember the call");
@@ -104,15 +122,23 @@ export function createCall({ callSid, from, send, anthropic, config, store, log,
     return askedInTurn === turns;
   }
 
-  // The caller confirmed that the earlier call was theirs.
-  async function resume() {
-    if (!earlier || resumed) return null;
-    const state = await callbacks.take(callerKey, earlier.callSid);
+  // The caller confirmed that the earlier call was theirs, or gave its reference.
+  async function resume(said = "") {
+    if (resumed || !callbacks) return null;
+    let found = earlier && { callerKey, callSid: earlier.callSid };
+    if (said) {
+      const words = findReference(said);
+      found = words ? callbacks.findByReference(words) : null;
+      if (found?.callSid === callSid) found = null;
+    }
+    if (!found) return null;
+    const state = await callbacks.take(found.callerKey, found.callSid);
     if (!state) return null;
     resumed = true;
     recordId = state.recordId;
+    reference = state.reference || reference;
     for (const [workType, input] of state.accepted) accepted.set(workType, input);
-    const { onScreen = false, watched = false } = onResumed(earlier.callSid);
+    const { onScreen = false, watched = false } = onResumed(found.callSid);
     held = null; // the earlier forms come first
     filler.restore(state, { onScreen });
     if (watched) filler.formOpened();
@@ -133,7 +159,8 @@ export function createCall({ callSid, from, send, anthropic, config, store, log,
   filler.start();
 
   function saveDraft(workType) {
-    const data = draftInstruction({ workType, answers: filler.answers, from, changes });
+    const draft = draftInstruction({ workType, answers: filler.answers, from, changes });
+    const data = draft && { ...draft, referenceWords: reference };
     return data && store.saveInstruction({ callSid: recordId, callerNumber: from, workType, data });
   }
 
@@ -147,7 +174,7 @@ export function createCall({ callSid, from, send, anthropic, config, store, log,
     release();
     if (declined) {
       clearImmediate(writing);
-      return store.forgetCall(callerKey, callSid);
+      return store.forgetCall(memoryKey, callSid);
     }
     for (const workType of filler.unrecorded()) {
       const instruction = saveDraft(workType);
@@ -163,6 +190,9 @@ export function createCall({ callSid, from, send, anthropic, config, store, log,
   const call = {
     callSid,
     filler,
+    get reference() {
+      return reference;
+    },
     handlePrompt(text) {
       // Two turns are enough to say who is calling.
       turns += 1;

@@ -2,6 +2,29 @@
 
 This log has one entry for each session, with the newest entry first. `/project-kit:close-session` writes the entries. `/project-kit:start-session` reads them. Each person adds an entry for each session or merged pull request.
 
+## 20th December 2026: Five improvements for callers
+
+**Done**
+- Progress cues. The form notes give the number of answers that are left. The agent says "Just two more questions" or "Now, the lease", at most twice in a call.
+- Urgent fast track. For a hearing, eviction, arrest or deadline in the next few days, the agent asks only for a name, a number and the date. It promises a call back within the hour during office hours. The inbox shows "Call back within the hour" and puts these matters first. A key date in the next 7 days also puts a matter on the fast track.
+- Three-word reference (`src/reference.js`). The agent says the reference, for example "amber river lantern", before the goodbye. A caller can say it from any number within 24 hours to carry on. The inbox shows it.
+- Keypad entry (`src/keypad.js`). The caller can tap a phone number or a date and press hash. The agent gets the digits as one turn.
+- Other languages. The agent can change to Polish, Romanian, Ukrainian, Spanish or French with the `switch_language` tool. The TwiML has one `<Language>` element for each one (`EXTRA_LANGUAGES`). The silence prompt and the goodbyes are translated. The forms and the instructions stay in English.
+- A call from a withheld number is remembered for its reference only.
+- The suite has 104 tests.
+
+**Known limits**
+- No real phone call was made. Check the keypad messages and the change of language on the first real call.
+- A native speaker must check the translated fixed lines in `src/voice-agent.js` before the line is public.
+- After a change of language, the agent does not offer the form code, because the code sentence is in English.
+- Somebody who guesses a reference gets the earlier call. Each call can try two references. Use a stronger check for real clients.
+- The welcome greeting is in English only.
+
+**Next**
+- [ ] Run typed calls on the real model for the fast track, the reference and a call in Polish.
+- [ ] On the first real call, tap a number on the keypad and ask for Polish.
+- [ ] Ask a native speaker to check the translated lines.
+
 ## 20th December 2026: Limits of the phone line, silence and hints
 
 **Done**

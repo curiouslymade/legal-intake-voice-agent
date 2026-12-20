@@ -30,13 +30,14 @@ function card(item) {
   return `<article class="${item.urgent ? "urgent" : ""}">
   <header>
     <h2>${esc(item.callerName)}</h2>
-    ${item.urgent ? '<span class="flag">Urgent</span>' : ""}
+    ${item.fastTrack ? '<span class="flag">Call back within the hour</span>' : item.urgent ? '<span class="flag">Urgent</span>' : ""}
     <p class="meta">${esc(item.reference)} · ${esc(WORK_TYPES[item.workType]?.label ?? item.workType)} · ${esc(received.format(new Date(item.createdAt)))}${item.callSid.startsWith("SIM") ? " · simulated call" : ""}</p>
   </header>
   ${item.unconfirmed ? "<p><strong>The caller hung up early.</strong> They did not confirm this, so check it with them.</p>" : ""}
   <p>${esc(item.summary)}</p>
   <dl>
     ${row("Why urgent", item.urgencyReason)}
+    ${row("Caller's reference", item.referenceWords)}
     ${row("Phone", item.callerPhone)}
     ${row("Email", item.callerEmail)}
     ${row("Calling for", item.clientType === "business" ? item.organisation || "A business" : "Themselves")}
@@ -103,7 +104,7 @@ export function renderInbox({ instructions, version, team, firmName, nonce }) {
     `<a href="/inbox${key ? `?team=${key}` : ""}"${key === selected ? ' aria-current="page"' : ""}>${esc(label)} (${count(key)})</a>`;
   const shown = instructions
     .filter((i) => !selected || i.workType === selected)
-    .sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.createdAt.localeCompare(a.createdAt));
+    .sort((a, b) => Number(Boolean(b.fastTrack)) - Number(Boolean(a.fastTrack)) || Number(b.urgent) - Number(a.urgent) || b.createdAt.localeCompare(a.createdAt));
 
   return `<!DOCTYPE html>
 <html lang="en-GB">

@@ -57,6 +57,7 @@ export function openStore(dataDir) {
   const list = db.prepare("SELECT * FROM instructions ORDER BY id DESC LIMIT 200");
   const rememberCall = db.prepare("INSERT OR REPLACE INTO recent_calls (caller, call_sid, state, updated_at) VALUES (?, ?, ?, ?)");
   const findCall = db.prepare("SELECT * FROM recent_calls WHERE caller = :caller AND (:callSid IS NULL OR call_sid = :callSid) ORDER BY updated_at DESC, rowid DESC LIMIT 1");
+  const findByReference = db.prepare("SELECT * FROM recent_calls WHERE json_extract(state, '$.reference') = ? ORDER BY updated_at DESC, rowid DESC LIMIT 1");
   const forgetCall = db.prepare("DELETE FROM recent_calls WHERE caller = ? AND call_sid = ?");
   const purge = db.prepare("DELETE FROM recent_calls WHERE updated_at < ?");
   const purgeCalls = (now) => purge.run(new Date(now - RING_BACK_MS).toISOString());
@@ -80,6 +81,12 @@ export function openStore(dataDir) {
       purgeCalls(now.getTime());
       const row = findCall.get({ caller, callSid });
       return row ? { callSid: row.call_sid, state: JSON.parse(row.state) } : null;
+    },
+    // The latest call with this three-word reference, from any number.
+    findCallByReference(reference, now = new Date()) {
+      purgeCalls(now.getTime());
+      const row = reference ? findByReference.get(reference) : null;
+      return row ? { caller: row.caller, callSid: row.call_sid, state: JSON.parse(row.state) } : null;
     },
     forgetCall: (caller, callSid) => void forgetCall.run(caller, callSid),
     // Changes whenever an instruction is added or replaced.

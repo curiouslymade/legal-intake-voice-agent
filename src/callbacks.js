@@ -28,6 +28,12 @@ export class Callbacks {
     return { callSid: row.callSid, firstName: firstNameOf(new Map(row.state.answers).get("YOU-01")), finished: row.state.finished };
   }
 
+  // The latest call with this three-word reference, from any number.
+  findByReference(reference) {
+    const row = reference ? this.store.findCallByReference(reference) : null;
+    return row ? { callerKey: row.caller, callSid: row.callSid } : null;
+  }
+
   // Hands the earlier call over to the new one. The line may have dropped only
   // seconds ago, or Twilio may not know it yet, so let that call finish first.
   async take(key, callSid) {
