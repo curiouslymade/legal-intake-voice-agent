@@ -4,8 +4,8 @@ import fastifyFormBody from "@fastify/formbody";
 import fastifyWs from "@fastify/websocket";
 import Anthropic from "@anthropic-ai/sdk";
 import { loadConfig } from "./config.js";
-import { buildTwiml } from "./twiml.js";
-import { createWsToken, rejectSocket, validateTwilioSignature, verifyWsToken } from "./security.js";
+import { buildTwiml, busyTwiml } from "./twiml.js";
+import { createWsToken, rejectSocket, validateTwilioSignature, verifyWsToken, WS_TOKEN_TTL_SECONDS } from "./security.js";
 import { createCall } from "./call.js";
 import { callerKey, Callbacks } from "./callbacks.js";
 import { registerTypedCalls } from "./typed-calls.js";
@@ -25,6 +25,13 @@ export async function buildServer({ config, anthropic, store, logger = true }) {
   await app.register(fastifyWs, { options: { maxPayload: MAX_MESSAGE_BYTES } });
 
   const sessions = new Map();
+  // Calls that /twiml let in, until their WebSocket opens or their token expires.
+  const connecting = new Map(); // call SID -> time
+  const callsInProgress = () => {
+    const expired = Date.now() - WS_TOKEN_TTL_SECONDS * 1000;
+    for (const [callSid, at] of connecting) if (at < expired) connecting.delete(callSid);
+    return sessions.size + connecting.size;
+  };
   registerInbox(app, { config, store });
   registerPages(app, { config });
   const liveCalls = new LiveCalls();
@@ -54,6 +61,11 @@ export async function buildServer({ config, anthropic, store, logger = true }) {
         }
       }
       const callSid = params.CallSid ?? request.query.CallSid ?? "";
+      if (callsInProgress() >= config.maxCalls) {
+        request.log.warn({ callSid, maxCalls: config.maxCalls }, "all lines busy: call turned away");
+        return reply.type("text/xml").send(busyTwiml(config));
+      }
+      if (callSid) connecting.set(callSid, Date.now());
       const token = config.wsTokenSecret && callSid ? createWsToken(config.wsTokenSecret, callSid) : "";
       const earlier = callbacks.find(callerKey(params.From ?? request.query.From));
       return reply.type("text/xml").send(buildTwiml(config, token, earlier));
@@ -96,11 +108,13 @@ export async function buildServer({ config, anthropic, store, logger = true }) {
               return;
             }
             if (session) return;
+            connecting.delete(message.callSid);
             const key = callerKey(message.from);
             const earlier = callbacks.find(key, message.customParameters?.earlier ?? ""); // only if the greeting said so
+            const greeting = welcomeGreeting(config.firmName, earlier);
             live = liveCalls.open({
               callSid: message.callSid,
-              greeting: welcomeGreeting(config.firmName, earlier),
+              greeting,
               onJoin: () => session.formOpened(),
               onEdit: (id, text) => session.edit(id, text),
             });
@@ -116,6 +130,8 @@ export async function buildServer({ config, anthropic, store, logger = true }) {
               onForm: (event) => live.form(event),
               callSid: message.callSid,
               from: message.from,
+              silenceMs: config.silenceMs,
+              maxCallMs: config.maxCallMs,
               send,
               anthropic,
               config,
@@ -125,6 +141,7 @@ export async function buildServer({ config, anthropic, store, logger = true }) {
                 request.log.info({ callSid: message.callSid, reference, team, urgent }, "instruction recorded"),
             });
             sessions.set(message.callSid, session);
+            session.waitForCaller(greeting);
             request.log.info({ callSid: message.callSid, from: maskNumber(message.from) }, "call connected");
             break;
           }
@@ -137,6 +154,16 @@ export async function buildServer({ config, anthropic, store, logger = true }) {
             break;
           case "interrupt":
             session?.handleInterrupt(message.utteranceUntilInterrupt);
+            break;
+          // Speaker events (see twiml.js): the caller has started to speak, so the
+          // silence check waits for their prompt. The documentation names the event
+          // but does not show the message, so accept it in either place.
+          case "info":
+            request.log.debug({ name: message.name, value: message.value }, "Conversation Relay info");
+            if (message.name === "clientSpeaking") session?.callerActive();
+            break;
+          case "clientSpeaking":
+            session?.callerActive();
             break;
           case "error":
             request.log.warn({ description: message.description }, "Conversation Relay reported an error");

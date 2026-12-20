@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CallSession, withoutAsides } from "../src/voice-agent.js";
+import { CallSession, SILENT_GOODBYE_LINE, STILL_THERE_LINE, TIME_UP_LINE, withoutAsides } from "../src/voice-agent.js";
 import { endTurn, fakeAnthropic, silentLog, testConfig, textEvents, toolTurn } from "./helpers.js";
 
 function newSession(anthropic, extra = {}) {
@@ -165,13 +165,13 @@ test("a reply with no words speaks a line instead of leaving silence", async () 
   assert.equal(session.messages.length, 2);
 });
 
-function endingCall(endDelay) {
+function endingCall(endDelay, extra = {}) {
   const tools = [{ definition: slowTool("end_call").definition, run: async (_input, { endCall }) => endCall() ?? {} }];
   const anthropic = fakeAnthropic([
     { events: textEvents("Goodbye."), final: toolTurn("end_call", {}, "Goodbye.") },
     { events: textEvents("Go ahead."), final: endTurn("Go ahead.") },
   ]);
-  return { anthropic, ...newSession(anthropic, { tools, endDelay }) };
+  return { anthropic, ...newSession(anthropic, { tools, endDelay, ...extra }) };
 }
 
 test("the call ends after the goodbye has had time to play", async () => {
@@ -228,4 +228,66 @@ test("the last words before a tool call are spoken before the model has written 
   assert.equal(sent[0]?.token, "I'll pass that on now.");
   await turn;
   assert.equal(sent.map((m) => m.token).join(""), "I'll pass that on now. Done.");
+});
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const question = { events: textEvents("When did it happen?"), final: endTurn("When did it happen?") };
+
+test("a silent caller hears one prompt, then a goodbye, and the call ends", async () => {
+  const { session, sent } = newSession(fakeAnthropic([question]), { silenceMs: 20, endDelay: () => 0 });
+  await session.handlePrompt("They sacked me.");
+  await wait(30);
+  assert.deepEqual(sent.at(-1), { type: "text", token: STILL_THERE_LINE, last: true });
+  await wait(30);
+  assert.deepEqual(sent.slice(-2), [{ type: "text", token: SILENT_GOODBYE_LINE, last: true }, { type: "end" }]);
+  session.close();
+});
+
+test("the model hears about the prompt for silence, and the count starts again when the caller speaks", async () => {
+  const anthropic = fakeAnthropic([question]);
+  const { session, sent } = newSession(anthropic, { silenceMs: 20, endDelay: () => 0 });
+  await session.handlePrompt("They sacked me.");
+  await wait(30);
+  await session.handlePrompt("Sorry, last Friday.");
+  assert.match(anthropic.requests[1].messages.at(-1).content, /While the caller was silent, you said: "Are you still there\? Take your time\."\]\n\nSorry, last Friday\./);
+  await wait(30);
+  assert.deepEqual(sent.at(-1), { type: "text", token: STILL_THERE_LINE, last: true }, "a new silence gets a prompt, not a goodbye");
+  session.close();
+});
+
+test("a caller who has started to speak is not asked whether they are still there", async () => {
+  const { session, sent } = newSession(fakeAnthropic([question]), { silenceMs: 20, endDelay: () => 0 });
+  session.waitForCaller("Hello, what has happened?");
+  session.callerActive();
+  await wait(40);
+  assert.deepEqual(sent, []);
+  session.close();
+});
+
+test("no prompt for silence after the goodbye, or after the call has closed", async () => {
+  const { session, sent } = endingCall(() => 0, { silenceMs: 10 });
+  await session.handlePrompt("No, that's all.");
+  await wait(30);
+  assert.equal(sent.some((m) => m.token === STILL_THERE_LINE), false);
+
+  const other = newSession(fakeAnthropic([question]), { silenceMs: 10, endDelay: () => 0 });
+  await other.session.handlePrompt("They sacked me.");
+  other.session.close();
+  await wait(30);
+  assert.equal(other.sent.some((m) => m.token === STILL_THERE_LINE), false);
+});
+
+test("near the time limit the model is told to sum up, and at the limit the call ends with a fixed line", async () => {
+  const anthropic = fakeAnthropic([{ ...question, delayMs: 30 }, question]);
+  const { session, sent } = newSession(anthropic, { maxCallMs: 40, endDelay: () => 0 });
+  await wait(5);
+  await session.handlePrompt("They sacked me.");
+  assert.match(anthropic.requests[0].messages.at(-1).content, /About one minute of this call is left/);
+  const late = session.handlePrompt("And another thing.");
+  await wait(40);
+  await late;
+  assert.deepEqual(sent.slice(-2), [{ type: "text", token: TIME_UP_LINE, last: true }, { type: "end" }]);
+  await session.handlePrompt("Hello?");
+  assert.equal(anthropic.requests.length, 2, "nothing the caller says after the goodbye reaches the model");
+  session.close();
 });

@@ -4,6 +4,15 @@ const REQUIRED = ["ANTHROPIC_API_KEY"];
 const CALLS = ["PUBLIC_DOMAIN"];
 const SECURITY = ["TWILIO_AUTH_TOKEN", "WS_TOKEN_SECRET"];
 
+// A whole number of at least 1, or the default when the variable is not set.
+function positiveInteger(env, name, fallback) {
+  const raw = env[name];
+  if (raw === undefined || raw === "") return fallback;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a whole number of 1 or more. See .env.example.`);
+  return value;
+}
+
 // The simulator takes no phone calls, so it passes forCalls: false and needs
 // only the Anthropic key.
 export function loadConfig(env = process.env, { forCalls = true } = {}) {
@@ -29,6 +38,11 @@ export function loadConfig(env = process.env, { forCalls = true } = {}) {
     dataDir: env.DATA_DIR || "./data",
     inboxPassword: env.INBOX_PASSWORD ?? "",
     firmName: env.FIRM_NAME ?? "Oncetold",
+
+    // Limits for a public phone line
+    maxCalls: positiveInteger(env, "MAX_CALLS", 5),
+    maxCallMs: positiveInteger(env, "MAX_CALL_MINUTES", 15) * 60_000,
+    silenceMs: positiveInteger(env, "SILENCE_SECONDS", 8) * 1000,
 
     // Conversation Relay voice settings
     language: env.LANGUAGE ?? "en-GB",

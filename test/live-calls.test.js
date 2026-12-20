@@ -102,7 +102,12 @@ test("a wrong code, or another website, opens nothing", async (t) => {
   const screen = listen(wrong);
   wrong.send(JSON.stringify({ type: "join", code: code === "000000" ? "000001" : "000000" }));
   wrong.send(JSON.stringify({ type: "join", code }));
+  // The server does not keep the process alive for the delay after a wrong code. A
+  // listening server would, but an injected socket does not, and Node.js 22 then
+  // ends the test before the socket closes.
+  const keepAlive = setInterval(() => {}, 1000);
   await new Promise((resolve) => wrong.on("close", resolve));
+  clearInterval(keepAlive);
   assert.deepEqual(screen.received, [{ type: "wrong" }], "one try for each connection");
 
   const foreign = await app.injectWS("/watch", { headers: { ...headers, origin: "https://elsewhere.example" } });

@@ -13,6 +13,23 @@ const optional = (id, section, label, ask, extra = {}) => ({ id, section, label,
 const conditional = (id, section, label, when, ask, extra = {}) => ({ id, section, label, ask, need: "conditional", when, ...extra });
 const urgent = { urgent: true };
 
+// Words from these questionnaires that speech recognition can mishear. Conversation
+// Relay passes them to Deepgram as hints. The firm name is added in twiml.js.
+export const SPEECH_HINTS = [
+  "ACAS",
+  "employment tribunal",
+  "settlement agreement",
+  "whistleblowing",
+  "restrictive covenants",
+  "trade mark",
+  "cease and desist",
+  "heads of terms",
+  "term sheet",
+  "shareholders' agreement",
+  "dilapidations",
+  "break clause",
+];
+
 // Form sections, in the order they appear.
 export const SECTIONS = ["Who", "What happened", "Dates and deadlines", "Paperwork", "What they want"];
 

@@ -2,7 +2,7 @@
 
 **A living document.** It describes the system as it is now, not as planned. Every pull request that changes behaviour, architecture, configuration or a decision updates this file in the same pull request (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
 
-_Last updated: 15 December 2026_
+_Last updated: 20 December 2026_
 
 | Read this for | Go to |
 |---|---|
@@ -34,6 +34,9 @@ Legend: ✅ built and tested · 🔨 in progress · ⬜ planned · ✂️ cut
 | System 1: Haiku 5.5 streaming replies | ✅ | | Full intake prompt. Typed calls on the real model start to reply in about half a second |
 | Interruption handling | ✅ | | Stops generation; tells the model what the caller heard |
 | Fallback and refusal lines | ✅ | | Agent never goes silent on an error |
+| Limits of the phone line | ✅ | | At most 5 calls at the same time, and 15 minutes for each call. Check on a live call |
+| Silence handling | 🔨 | | One prompt, then a goodbye. Built and tested in code. The wait is an estimate. Check it on a live call |
+| Speech recognition hints | 🔨 | | The firm name and legal words go to Deepgram. Check on a live call |
 | Docker image and Compose (with ngrok) | ✅ | | Smoke-tested in a container |
 | First real phone call | ⬜ | | Waiting for Twilio upgrade and number |
 | Hosted deployment | ⬜ | | Host not chosen yet |
@@ -135,6 +138,11 @@ As implemented today:
 27. If the line dropped a moment ago and the first call is still open, the server finishes that call first.
 28. `submit_instruction` refuses once if the caller did not hear a summary.
 29. Each sentence of the voice model is checked before it is spoken. A sentence in which the model thinks aloud is kept back and logged.
+30. `/twiml` counts the calls in progress, and the calls that it let in less than 2 minutes ago that have not connected. At `MAX_CALLS`, Twilio says that all lines are busy and hangs up.
+31. The TwiML gives Deepgram a list of hints: the firm name and legal words from `src/questionnaires.js`. It also asks for speaker events.
+32. After the agent speaks, the server waits for the time that the words take to say, plus `SILENCE_SECONDS`. If the caller says nothing, the server says "Are you still there? Take your time." After a second silence, it says goodbye and ends the call. The model gets a note about the prompt on the next turn.
+33. A `clientSpeaking` speaker event stops the wait, so that a caller who tells a long story does not hear the prompt.
+34. One minute before `MAX_CALL_MINUTES`, the voice model gets a note to go to the summary. At the limit, the server says a fixed goodbye and ends the call. Matters that are not recorded go to the team from the form, as for an early hang-up.
 
 ### Conversation Relay messages we handle
 
@@ -143,6 +151,7 @@ As implemented today:
 | In | `setup` | Check call SID against token; start a `CallSession` |
 | In | `prompt` | Run a turn |
 | In | `interrupt` | Stop the turn; remember what the caller heard |
+| In | `info` (`clientSpeaking`) | Stop the silence wait. The documentation does not show this message, so the server also accepts `type: "clientSpeaking"`. Check the format on a live call |
 | In | `error` | Log it |
 | Out | `text` | Stream reply tokens; `last: true` ends the turn |
 | Out | `end` | Hang up after the goodbye |
@@ -201,6 +210,9 @@ All settings are environment variables. [`.env.example`](../.env.example) lists 
 | Language | `en-GB` | British English recognition and voice |
 | Voice | ElevenLabs `Fahco4VZzobUeiPqni1S` | Twilio's default en-GB ElevenLabs voice. To be chosen properly |
 | Transcription | Deepgram | Conversation Relay default |
+| Calls at the same time | 5 (`MAX_CALLS`) | Keeps the cost of a public number under control during judging |
+| Length of a call | 15 minutes (`MAX_CALL_MINUTES`) | The two-matter test call takes about 4.5 minutes |
+| Silence before a prompt | 8 seconds (`SILENCE_SECONDS`) | Time to think, but no long dead air |
 
 ---
 
@@ -238,6 +250,10 @@ Newest first. Add a row whenever we choose between real options. Never delete ro
 
 | Date | Decision | Why | Rejected |
 |---|---|---|---|
+| 20 Dec 2026 | The server says the silence prompt and the time-limit goodbye, not the model | Fixed lines cost no model call and cannot go wrong. The model gets a note | Ask the model for the words |
+| 20 Dec 2026 | Estimate when the speech ends, and stop the wait at a `clientSpeaking` event | Conversation Relay does not say when the speech ends. The goodbye uses the same estimate | `partialPrompts`, which changes how every prompt arrives |
+| 20 Dec 2026 | Limit calls at `/twiml`, and count calls that are still connecting | A caller above the limit hears a clear message from Twilio and costs nothing | Refuse the WebSocket, which leaves the caller in silence |
+| 20 Dec 2026 | The limits cannot be switched off | The number is public during judging. A limit of 0 would be a mistake | 0 turns a limit off |
 | 16 Dec 2026 | A caller who rings back must say who they are before the earlier call is used | Several people can share a number. The greeting gives a first name and nothing more | Continue at once on the number alone |
 | 16 Dec 2026 | Keep a call for 24 hours | Enough for a dropped line or a forgotten detail, and personal data does not stay longer than necessary. Instructions stay | Keep every call |
 | 16 Dec 2026 | Check each sentence before it is spoken | The voice model runs without thinking and sometimes reasoned aloud. The check adds about 0.1 seconds | Turn thinking on, which adds a silence |
