@@ -9,10 +9,43 @@ const MAX_TOOL_ROUNDS = 4;
 export const STILL_THERE_LINE = "Are you still there? Take your time.";
 export const SILENT_GOODBYE_LINE = "I can't hear anything, so I'll end the call for now. You can ring back on this number to carry on. Goodbye.";
 export const TIME_UP_LINE = "I'm sorry, we've reached the time limit for calls on this line. I'll pass on what you've told me, and you can ring back on this number to carry on. Goodbye.";
+
+// The same lines in the languages that a call can switch to. A native speaker
+// must check them before they are used on a public line. Any other language
+// gets the English lines.
+const FIXED_LINES = {
+  en: { stillThere: STILL_THERE_LINE, silentGoodbye: SILENT_GOODBYE_LINE, timeUp: TIME_UP_LINE },
+  pl: {
+    stillThere: "Czy jest Pan lub Pani nadal na linii? Proszę się nie spieszyć.",
+    silentGoodbye: "Nic nie słyszę, więc na razie zakończę rozmowę. Można zadzwonić ponownie pod ten numer, aby kontynuować. Do widzenia.",
+    timeUp: "Przepraszam, osiągnęliśmy limit czasu rozmowy na tej linii. Przekażę zebrane informacje, a aby kontynuować, można zadzwonić ponownie pod ten numer. Do widzenia.",
+  },
+  ro: {
+    stillThere: "Mai sunteți la telefon? Nu vă grăbiți.",
+    silentGoodbye: "Nu aud nimic, așa că închei apelul deocamdată. Puteți suna din nou la acest număr pentru a continua. La revedere.",
+    timeUp: "Îmi pare rău, am atins limita de timp pentru apelurile pe această linie. Voi transmite ce mi-ați spus și puteți suna din nou la acest număr pentru a continua. La revedere.",
+  },
+  uk: {
+    stillThere: "Ви ще на лінії? Не поспішайте.",
+    silentGoodbye: "Я нічого не чую, тому поки що завершу дзвінок. Ви можете передзвонити на цей номер, щоб продовжити. До побачення.",
+    timeUp: "Вибачте, ми досягли ліміту часу для дзвінків на цій лінії. Я передам те, що ви розповіли, і ви можете передзвонити на цей номер, щоб продовжити. До побачення.",
+  },
+  es: {
+    stillThere: "¿Sigue ahí? Tómese su tiempo.",
+    silentGoodbye: "No oigo nada, así que terminaré la llamada por ahora. Puede volver a llamar a este número para continuar. Adiós.",
+    timeUp: "Lo siento, hemos llegado al límite de tiempo de las llamadas en esta línea. Pasaré lo que me ha contado y puede volver a llamar a este número para continuar. Adiós.",
+  },
+  fr: {
+    stillThere: "Êtes-vous toujours là ? Prenez votre temps.",
+    silentGoodbye: "Je n'entends rien, je vais donc mettre fin à l'appel pour le moment. Vous pouvez rappeler ce numéro pour continuer. Au revoir.",
+    timeUp: "Désolé, nous avons atteint la durée maximale des appels sur cette ligne. Je transmettrai ce que vous m'avez dit, et vous pouvez rappeler ce numéro pour continuer. Au revoir.",
+  },
+};
+export const fixedLines = (language = "en") => FIXED_LINES[language.split("-")[0]] ?? FIXED_LINES.en;
 const TIME_WARNING_NOTE = "[About one minute of this call is left. Go to the summary now, and keep it short.]\n\n";
 const TIME_WARNING_MS = 60_000;
 // The notes are one turn behind, and the last thing the model reads counts most.
-const CHECK_FIRST = "\n\n[The caller has just said the words above. Cross off what they answer there. Ask only for a [required] answer that is still missing then. If none is missing for any matter, give the summary now.]";
+const CHECK_FIRST = "\n\n[The caller has just said the words above. Cross off what they answer there. Ask only for a [required] answer that is still missing then. If none is missing for any matter, give the summary now. On the urgent fast track, ask only for what the fast track needs.]";
 // Room for a full submit_instruction form. Spoken replies are far shorter.
 const MAX_OUTPUT_TOKENS = 4096;
 
@@ -56,7 +89,7 @@ export const goodbyeDelay = (spoken) => spoken.length * MS_PER_SPOKEN_CHARACTER 
 // prompt, and after a second silence a goodbye. At `maxCallMs` the call ends
 // with a fixed line, and a minute before that the model is told to sum up.
 export class CallSession {
-  constructor({ callSid, from, send, anthropic, config, log, tools = [], listener = null, changes, formCode, formOnScreen, earlier, endDelay = goodbyeDelay, silenceMs = 0, maxCallMs = 0 }) {
+  constructor({ callSid, from, send, anthropic, config, log, tools = [], listener = null, changes, formCode, formOnScreen, earlier, keypad = false, endDelay = goodbyeDelay, silenceMs = 0, maxCallMs = 0 }) {
     this.callSid = callSid;
     this.from = from;
     this.send = send;
@@ -68,8 +101,9 @@ export class CallSession {
     this.endDelay = endDelay;
     this.system = [
       { type: "text", text: VOICE_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
-      { type: "text", text: callContext({ firmName: config.firmName, from, changes, formCode, formOnScreen, earlier }) },
+      { type: "text", text: callContext({ firmName: config.firmName, from, changes, formCode, formOnScreen, earlier, keypad, languages: config.languages }) },
     ];
+    this.language = config.language ?? "en-GB"; // the caller can switch it
     this.messages = [];
     this.active = null;
     this.lastTurn = Promise.resolve();
@@ -88,7 +122,7 @@ export class CallSession {
           setTimeout(() => this.notes.push(TIME_WARNING_NOTE), Math.max(0, maxCallMs - TIME_WARNING_MS)),
           setTimeout(() => {
             this.log.info({ callSid: this.callSid }, "call reached the time limit");
-            this.hangUp(TIME_UP_LINE);
+            this.hangUp(fixedLines(this.language).timeUp);
           }, maxCallMs),
         ]
       : [];
@@ -159,13 +193,14 @@ export class CallSession {
     this.silences += 1;
     if (this.silences > 1) {
       this.log.info({ callSid: this.callSid }, "caller stayed silent");
-      return this.hangUp(SILENT_GOODBYE_LINE);
+      return this.hangUp(fixedLines(this.language).silentGoodbye);
     }
-    this.sayFixed(STILL_THERE_LINE);
+    const line = fixedLines(this.language).stillThere;
+    this.sayFixed(line);
     // The history keeps the order of what was said, so the model hears about it
     // on the caller's next turn.
-    this.notes.push(`[While the caller was silent, you said: "${STILL_THERE_LINE}"]\n\n`);
-    this.waitForCaller(STILL_THERE_LINE);
+    this.notes.push(`[While the caller was silent, you said: "${line}"]\n\n`);
+    this.waitForCaller(line);
   }
 
   // Says a fixed line between turns.

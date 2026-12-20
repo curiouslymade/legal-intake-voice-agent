@@ -94,7 +94,7 @@ export async function showHandoff({ caller, matters }, signal) {
     appear(node, 320);
     await pause(750, signal);
   }
-  for (const { node, form, sent, urgent, early } of cards) {
+  for (const { node, form, sent, urgent, early, fastTrack } of cards) {
     node.classList.add("checking");
     await pause(600, signal);
     node.classList.remove("checking");
@@ -107,7 +107,7 @@ export async function showHandoff({ caller, matters }, signal) {
     if (!sent) continue;
     await pause(620, signal);
     team.classList.add("chosen");
-    const note = el("p", { textContent: early ? `Received. ${urgent ? "Top of the list, to" : "They’ll"} check with you` : urgent ? "Received. Top of the list" : "Received. In the queue" });
+    const note = el("p", { textContent: early ? `Received. ${urgent ? "Top of the list, to" : "They’ll"} check with you` : fastTrack ? "Received. Calling back within the hour" : urgent ? "Received. Top of the list" : "Received. In the queue" });
     team.append(note);
     redraw();
     appear(note);

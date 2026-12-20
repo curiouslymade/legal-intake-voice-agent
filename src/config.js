@@ -13,6 +13,18 @@ function positiveInteger(env, name, fallback) {
   return value;
 }
 
+// Languages that a call can switch to, as Conversation Relay codes such as
+// "pl-PL". Twilio picks the voice and the speech recognition for each one.
+const DEFAULT_EXTRA_LANGUAGES = "pl-PL,ro-RO,uk-UA,es-ES,fr-FR";
+const LANGUAGE_CODE = /^[a-z]{2,3}-[A-Z]{2}$/;
+
+function languageList(env, main) {
+  const codes = (env.EXTRA_LANGUAGES ?? DEFAULT_EXTRA_LANGUAGES).split(",").map((code) => code.trim()).filter(Boolean);
+  const wrong = codes.filter((code) => !LANGUAGE_CODE.test(code));
+  if (wrong.length) throw new Error(`EXTRA_LANGUAGES has codes that are not like "pl-PL": ${wrong.join(", ")}. See .env.example.`);
+  return [...new Set([main, ...codes])];
+}
+
 // The simulator takes no phone calls, so it passes forCalls: false and needs
 // only the Anthropic key.
 export function loadConfig(env = process.env, { forCalls = true } = {}) {
@@ -26,6 +38,7 @@ export function loadConfig(env = process.env, { forCalls = true } = {}) {
     );
   }
 
+  const language = env.LANGUAGE ?? "en-GB";
   return {
     // Only this computer can connect, unless HOST says otherwise. The Docker image sets it.
     host: env.HOST || "127.0.0.1",
@@ -45,7 +58,8 @@ export function loadConfig(env = process.env, { forCalls = true } = {}) {
     silenceMs: positiveInteger(env, "SILENCE_SECONDS", 8) * 1000,
 
     // Conversation Relay voice settings
-    language: env.LANGUAGE ?? "en-GB",
+    language,
+    languages: languageList(env, language), // the line's own language comes first
     ttsProvider: env.TTS_PROVIDER ?? "ElevenLabs",
     ttsVoice: env.TTS_VOICE ?? "Fahco4VZzobUeiPqni1S",
     transcriptionProvider: env.TRANSCRIPTION_PROVIDER ?? "Deepgram",

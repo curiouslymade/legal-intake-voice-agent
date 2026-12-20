@@ -83,8 +83,8 @@ function follower(page, signal) {
     endLine,
     show(message) {
       if (message.type === "form") {
-        const { type, workType, urgent, early, id, text, quote, quiet } = message.event;
-        page.do(workType ? [type, workType, urgent, early] : [type, id, text, quote, quiet]);
+        const { type, workType, urgent, early, fastTrack, id, text, quote, quiet } = message.event;
+        page.do(workType ? [type, workType, urgent, early, fastTrack] : [type, id, text, quote, quiet]);
       } else if (message.type === "line") {
         endLine();
         page.line(message.who, message.text).finish();

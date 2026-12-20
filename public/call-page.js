@@ -342,10 +342,12 @@ export class CallPage {
   }
 
   // `early`: the caller hung up, so a team gets it without their confirmation.
-  async sent(workType, urgent = false, early = false) {
+  // `fastTrack`: the team calls back within the hour.
+  async sent(workType, urgent = false, early = false, fastTrack = false) {
     const sheet = this.sheets.get(workType);
     if (!sheet) return;
     sheet.urgent = urgent;
+    sheet.fastTrack = fastTrack;
     if (sheet.sent) return;
     sheet.sent = true;
     sheet.early = early;
@@ -354,7 +356,7 @@ export class CallPage {
     sheet.node.append(
       el("p", { className: "sent", innerHTML: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>' }),
     );
-    sheet.node.lastChild.append(`Sent to ${areas[workType].team}${early ? ", to check with you" : ""}`);
+    sheet.node.lastChild.append(`Sent to ${areas[workType].team}${early ? ", to check with you" : fastTrack ? ", to call you back within the hour" : ""}`);
     if (!this.instant) await pause(900, this.signal);
   }
 
@@ -362,7 +364,7 @@ export class CallPage {
   reopen(workType) {
     const sheet = this.sheets.get(workType);
     if (!sheet?.sent) return;
-    Object.assign(sheet, { sent: false, early: false, urgent: false });
+    Object.assign(sheet, { sent: false, early: false, urgent: false, fastTrack: false });
     sheet.node.querySelector(".sent").remove();
   }
 
@@ -376,7 +378,7 @@ export class CallPage {
       caller: this.caller,
       matters: [...this.sheets.values()]
         .filter((sheet) => sheet.form !== "every")
-        .map(({ form, tab, sent, urgent, early, rows }) => ({ form, title: tab.textContent, sent, urgent, early, answers: [...rows.values()].filter((r) => r.text).length })),
+        .map(({ form, tab, sent, urgent, early, fastTrack, rows }) => ({ form, title: tab.textContent, sent, urgent, early, fastTrack, answers: [...rows.values()].filter((r) => r.text).length })),
     };
   }
 

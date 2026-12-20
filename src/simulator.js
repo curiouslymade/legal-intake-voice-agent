@@ -40,9 +40,10 @@ export async function simulate({ config, anthropic, store, input, output, from =
       if (event.type === "matter") notes.push(`Form: ${WORK_TYPES[event.workType].label}`);
       if (event.type === "answer") notes.push(`  ${LABELS.get(event.id)}: ${event.text}`);
     },
-    onSubmitted: (i) => write(`\n[${i.reference} sent to ${i.team}${i.urgent ? ", urgent" : ""}] `),
+    onSubmitted: (i) => write(`\n[${i.reference} sent to ${i.team}${i.fastTrack ? ", call back within the hour" : i.urgent ? ", urgent" : ""}] `),
     send: (message) => {
       if (message.type === "text") write(message.token);
+      if (message.type === "language") write(`[Language: ${message.ttsLanguage}] `);
       if (message.type === "end") {
         ended = true;
         rl.close();

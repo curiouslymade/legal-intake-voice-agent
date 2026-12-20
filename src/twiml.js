@@ -27,11 +27,19 @@ export function buildTwiml(config, wsToken = "", earlier = null) {
     hints: [config.firmName, ...SPEECH_HINTS].join(","),
     // Tells the server when the caller starts to speak, for the silence check.
     events: "speaker-events",
+    // Keys that the caller presses reach the server (see keypad.js).
+    dtmfDetection: "true",
   };
   const attrs = Object.entries(attributes)
     .map(([name, value]) => `${name}="${escapeXml(value)}"`)
     .join(" ");
-  const relay = earlier ? `<ConversationRelay ${attrs}><Parameter name="earlier" value="${escapeXml(earlier.callSid)}" /></ConversationRelay>` : `<ConversationRelay ${attrs} />`;
+  // One <Language> for each language that the call can switch to. Twilio uses
+  // its default voice and speech model for each one.
+  const children = [
+    ...(config.languages ?? []).filter((code) => code !== config.language).map((code) => `<Language code="${escapeXml(code)}" />`),
+    ...(earlier ? [`<Parameter name="earlier" value="${escapeXml(earlier.callSid)}" />`] : []),
+  ].join("");
+  const relay = children ? `<ConversationRelay ${attrs}>${children}</ConversationRelay>` : `<ConversationRelay ${attrs} />`;
   return `<?xml version="1.0" encoding="UTF-8"?><Response><Connect>${relay}</Connect></Response>`;
 }
 

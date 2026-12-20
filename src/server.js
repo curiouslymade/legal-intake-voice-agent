@@ -14,6 +14,7 @@ import { registerInbox } from "./inbox.js";
 import { registerPages } from "./pages.js";
 import { LiveCalls, registerWatch } from "./live-calls.js";
 import { welcomeGreeting } from "./prompts.js";
+import { Keypad, keypadEntry } from "./keypad.js";
 
 const MAX_MESSAGE_BYTES = 64 * 1024;
 
@@ -86,6 +87,15 @@ export async function buildServer({ config, anthropic, store, logger = true }) {
 
       let session = null;
       let live = null; // the same call, on the caller's screen
+      // Digits typed on the phone reach the agent as one turn. They are not logged.
+      const keypad = new Keypad({
+        onEntry: (digits) => {
+          if (!session) return;
+          const text = keypadEntry(digits);
+          live.callerSaid(text);
+          session.handlePrompt(text).catch((err) => request.log.error({ err, callSid: session.callSid }, "turn failed"));
+        },
+      });
       const send = (message) => {
         if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(message));
         if (message.type === "text") live?.agentSaid(message);
@@ -132,6 +142,7 @@ export async function buildServer({ config, anthropic, store, logger = true }) {
               from: message.from,
               silenceMs: config.silenceMs,
               maxCallMs: config.maxCallMs,
+              keypad: true,
               send,
               anthropic,
               config,
@@ -151,6 +162,10 @@ export async function buildServer({ config, anthropic, store, logger = true }) {
             session.handlePrompt(message.voicePrompt).catch((err) => {
               request.log.error({ err, callSid: session.callSid }, "turn failed");
             });
+            break;
+          case "dtmf":
+            session?.callerActive();
+            keypad.press(String(message.digit ?? ""));
             break;
           case "interrupt":
             session?.handleInterrupt(message.utteranceUntilInterrupt);
@@ -174,6 +189,7 @@ export async function buildServer({ config, anthropic, store, logger = true }) {
       });
 
       socket.on("close", () => {
+        keypad.close();
         if (!session) return;
         session.close().then(() => liveCalls.end(live));
         sessions.delete(session.callSid);

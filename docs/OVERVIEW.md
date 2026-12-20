@@ -37,6 +37,11 @@ Legend: ✅ built and tested · 🔨 in progress · ⬜ planned · ✂️ cut
 | Limits of the phone line | ✅ | | At most 5 calls at the same time, and 15 minutes for each call. Check on a live call |
 | Silence handling | 🔨 | | One prompt, then a goodbye. Built and tested in code. The wait is an estimate. Check it on a live call |
 | Speech recognition hints | 🔨 | | The firm name and legal words go to Deepgram. Check on a live call |
+| Progress cues | 🔨 | | The agent says "Just two more questions" or "Now, the lease." Built in the prompt. Check on a live call |
+| Urgent fast track | 🔨 | | A hearing, eviction, arrest or deadline in the next few days gives a short call and a call back within the hour. Tested in code. Check the call on the real model |
+| Three-word reference | 🔨 | | The caller hears a reference such as "amber river lantern" at the end. With it, they can carry on from any number for 24 hours. Tested in code |
+| Keypad entry | 🔨 | | The caller can tap a phone number or a date on the keypad. Tested in code. Check on a live call |
+| Other languages | 🔨 | | The agent changes to Polish, Romanian, Ukrainian, Spanish or French. The team still gets English. A native speaker must check the fixed lines. Check on a live call |
 | Docker image and Compose (with ngrok) | ✅ | | Smoke-tested in a container |
 | First real phone call | ⬜ | | Waiting for Twilio upgrade and number |
 | Hosted deployment | ⬜ | | Host not chosen yet |
@@ -143,6 +148,14 @@ As implemented today:
 32. After the agent speaks, the server waits for the time that the words take to say, plus `SILENCE_SECONDS`. If the caller says nothing, the server says "Are you still there? Take your time." After a second silence, it says goodbye and ends the call. The model gets a note about the prompt on the next turn.
 33. A `clientSpeaking` speaker event stops the wait, so that a caller who tells a long story does not hear the prompt.
 34. One minute before `MAX_CALL_MINUTES`, the voice model gets a note to go to the summary. At the limit, the server says a fixed goodbye and ends the call. Matters that are not recorded go to the team from the form, as for an early hang-up.
+35. The form notes give the number of required answers that are left. When few are left, the agent says "Just two more questions" or "Last question". It does this at most twice in a call.
+36. On the urgent fast track, the agent asks only for a name, a phone number and the urgent date. It calls `submit_instruction` with `fast_track: true`. The code then passes on each question that nobody asked as "Not asked (urgent call)".
+37. A key date in the next 7 days also puts a matter on the fast track. The inbox shows "Call back within the hour" and puts these matters first.
+38. Each record has a three-word reference from `src/reference.js`, for example "amber river lantern". `submit_instruction` returns it, and the agent says it before the goodbye. The inbox shows it.
+39. A caller can say the reference from any number. The agent calls `resume_call` with the words. The server finds the call of the last 24 hours with that reference and carries on, as for a caller who rings back. The agent can try two references on each call.
+40. The TwiML sets `dtmfDetection`. Each key press arrives as a `dtmf` message. `Keypad` collects the digits until the caller presses hash or stops for 3 seconds. The agent then gets one turn, such as "[Keypad: 07700900123]". Star clears the digits. The server does not log digits.
+41. The TwiML has one `<Language>` element for each code in `EXTRA_LANGUAGES`. When the caller asks for one of them or speaks one, the agent calls `switch_language`. The server sends a `language` message to Conversation Relay, and Twilio uses its default voice and speech model for that language.
+42. After a change of language, the silence prompt and the goodbyes are in that language. The spoken code is in English, so it is not offered after a change. The form filler and `submit_instruction` stay in English.
 
 ### Conversation Relay messages we handle
 
@@ -151,9 +164,11 @@ As implemented today:
 | In | `setup` | Check call SID against token; start a `CallSession` |
 | In | `prompt` | Run a turn |
 | In | `interrupt` | Stop the turn; remember what the caller heard |
+| In | `dtmf` | Add the digit to the keypad entry |
 | In | `info` (`clientSpeaking`) | Stop the silence wait. The documentation does not show this message, so the server also accepts `type: "clientSpeaking"`. Check the format on a live call |
 | In | `error` | Log it |
 | Out | `text` | Stream reply tokens; `last: true` ends the turn |
+| Out | `language` | Change the language of speech and recognition |
 | Out | `end` | Hang up after the goodbye |
 
 ---
@@ -166,7 +181,9 @@ As implemented today:
 | `src/voice-agent.js` | `CallSession`: one live call. Streaming, interruptions, tool loop, fallbacks |
 | `src/call.js` | Puts one call together: the voice session, the form filler and the tools |
 | `src/form-filler.js` | `FormFiller`: System 2 for one call |
-| `src/callbacks.js` | `Callbacks`: recognises a number that rang before and hands over the earlier call |
+| `src/callbacks.js` | `Callbacks`: recognises a number or a reference that rang before and hands over the earlier call |
+| `src/reference.js` | Three-word references: the word list, a new reference, and the reference in what a caller says |
+| `src/keypad.js` | `Keypad`: collects the keys that the caller presses into one entry |
 | `src/live-calls.js` | `LiveCalls`: the codes of phone calls. `/watch`: the form of a phone call on a screen |
 | `src/typed-calls.js` | `/talk`: typed calls for the call page. Development only |
 | `src/prompts.js` | Welcome greeting, the voice system prompt (same for every call) and the context of each call |
@@ -213,6 +230,8 @@ All settings are environment variables. [`.env.example`](../.env.example) lists 
 | Calls at the same time | 5 (`MAX_CALLS`) | Keeps the cost of a public number under control during judging |
 | Length of a call | 15 minutes (`MAX_CALL_MINUTES`) | The two-matter test call takes about 4.5 minutes |
 | Silence before a prompt | 8 seconds (`SILENCE_SECONDS`) | Time to think, but no long dead air |
+| Other languages | `pl-PL,ro-RO,uk-UA,es-ES,fr-FR` (`EXTRA_LANGUAGES`) | Large language groups in the UK that Twilio serves with ElevenLabs and Deepgram. Welsh, Urdu and Punjabi are not available |
+| Keypad | On (`dtmfDetection`) | Numbers are the weakest part of speech recognition |
 
 ---
 
@@ -250,6 +269,11 @@ Newest first. Add a row whenever we choose between real options. Never delete ro
 
 | Date | Decision | Why | Rejected |
 |---|---|---|---|
+| 20 Dec 2026 | The agent changes language only when the caller asks or speaks another language | Automatic detection (`multi`) changes speech recognition for every English call too, and English is the main demonstration | `transcriptionLanguage="multi"` from the start |
+| 20 Dec 2026 | Twilio's default voice for each extra language | No voice choice is necessary for each language, and the defaults are ElevenLabs and Deepgram | A voice ID for each language |
+| 20 Dec 2026 | A three-word reference as well as the caller's number | A caller can carry on from another phone or a withheld number, and words are easier to remember than digits. 256 words give about 16.7 million references, and each call can try two | A number reference; the caller's number only |
+| 20 Dec 2026 | The code can put a matter on the fast track, but only the agent can skip questions | A close hearing must not be missed. Questions that nobody asked must say so | Fast track from the model only |
+| 20 Dec 2026 | Keypad entries reach the agent as one turn, with no words of the server | The agent decides what the digits answer. The form filler hears the same turn | Fill the phone number field directly |
 | 20 Dec 2026 | The server says the silence prompt and the time-limit goodbye, not the model | Fixed lines cost no model call and cannot go wrong. The model gets a note | Ask the model for the words |
 | 20 Dec 2026 | Estimate when the speech ends, and stop the wait at a `clientSpeaking` event | Conversation Relay does not say when the speech ends. The goodbye uses the same estimate | `partialPrompts`, which changes how every prompt arrives |
 | 20 Dec 2026 | Limit calls at `/twiml`, and count calls that are still connecting | A caller above the limit hears a clear message from Twilio and costs nothing | Refuse the WebSocket, which leaves the caller in silence |

@@ -66,6 +66,7 @@ export const testConfig = {
   maxCallMs: 15 * 60_000,
   silenceMs: 8000,
   language: "en-GB",
+  languages: ["en-GB", "pl-PL", "es-ES"],
   ttsProvider: "ElevenLabs",
   ttsVoice: "Fahco4VZzobUeiPqni1S",
   transcriptionProvider: "Deepgram",

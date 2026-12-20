@@ -188,3 +188,5 @@ The hosting provider is not chosen yet. See the open questions in `docs/OVERVIEW
 | The ngrok container does not start. | Make sure that `NGROK_AUTHTOKEN` and `PUBLIC_DOMAIN` are set in `.env`. |
 | A caller hears "all our lines are busy". | The server has `MAX_CALLS` calls in progress. Wait for a call to end, or set a higher `MAX_CALLS`. |
 | The server stops at start with a message about `MAX_CALLS`, `MAX_CALL_MINUTES` or `SILENCE_SECONDS`. | Set a whole number of 1 or more, or remove the variable to use the default. |
+| The server stops at start with a message about `EXTRA_LANGUAGES`. | Write each code as in the Conversation Relay table, for example `pl-PL`, separated by commas. Leave the variable empty to keep every call in one language. |
+| Calls do not connect, and Twilio reports error 64101. | A code in `EXTRA_LANGUAGES` may have no default voice. Remove the codes one at a time to find it. |
