@@ -4,6 +4,13 @@ import { callContext, VOICE_SYSTEM_PROMPT } from "./prompts.js";
 const FALLBACK_LINE = "Sorry, I'm having a little trouble at my end. Could you say that again?";
 const REFUSAL_LINE = "I'm sorry, I can't help with that on this line. Is there anything else about your legal matter I can note down?";
 const MAX_TOOL_ROUNDS = 4;
+
+// Lines for a public line. The server speaks them, so they cost no model call.
+export const STILL_THERE_LINE = "Are you still there? Take your time.";
+export const SILENT_GOODBYE_LINE = "I can't hear anything, so I'll end the call for now. You can ring back on this number to carry on. Goodbye.";
+export const TIME_UP_LINE = "I'm sorry, we've reached the time limit for calls on this line. I'll pass on what you've told me, and you can ring back on this number to carry on. Goodbye.";
+const TIME_WARNING_NOTE = "[About one minute of this call is left. Go to the summary now, and keep it short.]\n\n";
+const TIME_WARNING_MS = 60_000;
 // The notes are one turn behind, and the last thing the model reads counts most.
 const CHECK_FIRST = "\n\n[The caller has just said the words above. Cross off what they answer there. Ask only for a [required] answer that is still missing then. If none is missing for any matter, give the summary now.]";
 // Room for a full submit_instruction form. Spoken replies are far shorter.
@@ -43,8 +50,13 @@ export const goodbyeDelay = (spoken) => spoken.length * MS_PER_SPOKEN_CHARACTER 
 // The history is append-only: an interruption never edits earlier turns. The
 // words the caller actually heard are added as a note on their next turn, which
 // keeps the prompt cache valid.
+//
+// `silenceMs` and `maxCallMs` are for phone calls, and are off when not given.
+// After the agent speaks, a caller who stays silent for `silenceMs` hears one
+// prompt, and after a second silence a goodbye. At `maxCallMs` the call ends
+// with a fixed line, and a minute before that the model is told to sum up.
 export class CallSession {
-  constructor({ callSid, from, send, anthropic, config, log, tools = [], listener = null, changes, formCode, formOnScreen, earlier, endDelay = goodbyeDelay }) {
+  constructor({ callSid, from, send, anthropic, config, log, tools = [], listener = null, changes, formCode, formOnScreen, earlier, endDelay = goodbyeDelay, silenceMs = 0, maxCallMs = 0 }) {
     this.callSid = callSid;
     this.from = from;
     this.send = send;
@@ -64,11 +76,30 @@ export class CallSession {
     this.endTimer = null;
     this.saidGoodbye = false;
     this.heardBeforeInterrupt = null;
+
+    this.notes = []; // for the model, on the caller's next turn
+    this.ended = false; // the server has said goodbye, and the call is closing
+    this.silenceMs = silenceMs;
+    this.silenceTimer = null;
+    this.silences = 0;
+    this.hangUpTimer = null;
+    this.limitTimers = maxCallMs
+      ? [
+          setTimeout(() => this.notes.push(TIME_WARNING_NOTE), Math.max(0, maxCallMs - TIME_WARNING_MS)),
+          setTimeout(() => {
+            this.log.info({ callSid: this.callSid }, "call reached the time limit");
+            this.hangUp(TIME_UP_LINE);
+          }, maxCallMs),
+        ]
+      : [];
   }
 
   // A new prompt replaces the turn in progress. It waits for that turn to stop
   // first, so a tool call always has its result before the next caller message.
   handlePrompt(voicePrompt) {
+    if (this.ended) return Promise.resolve();
+    this.callerActive();
+    this.silences = 0;
     this.cancelActiveTurn();
     const turn = { cancelled: false, stream: null, opening: "", spoken: "", endCall: false, startedAt: performance.now() };
     this.active = turn;
@@ -84,7 +115,8 @@ export class CallSession {
     this.heardBeforeInterrupt = null;
     turn.opening = (!turn.cancelled && this.listener?.takeOffer()) || "";
     const opening = turn.opening ? `[Your reply has already started with: "${turn.opening}" The caller has heard that, and it is correct, so do not mention it. Go on with your next question.]\n\n` : "";
-    this.messages.push({ role: "user", content: (this.listener?.takeNotes() ?? "") + opening + note + voicePrompt + (this.messages.length ? CHECK_FIRST : "") });
+    const ours = this.notes.splice(0).join("");
+    this.messages.push({ role: "user", content: (this.listener?.takeNotes() ?? "") + ours + opening + note + voicePrompt + (this.messages.length ? CHECK_FIRST : "") });
     this.listener?.callerSaid(voicePrompt);
     try {
       if (!turn.cancelled) await this.runTurn(turn);
@@ -95,12 +127,61 @@ export class CallSession {
   }
 
   handleInterrupt(utteranceUntilInterrupt) {
+    this.callerActive();
     this.cancelActiveTurn();
     if (utteranceUntilInterrupt) this.heardBeforeInterrupt = utteranceUntilInterrupt;
   }
 
   close() {
+    this.ended = true;
     this.cancelActiveTurn();
+    this.callerActive();
+    clearTimeout(this.hangUpTimer);
+    this.limitTimers.forEach(clearTimeout);
+  }
+
+  // The agent has finished a turn, or the greeting, and waits for the caller.
+  // Conversation Relay does not say when the speech ends, so allow as long as
+  // the words take to say.
+  waitForCaller(spoken) {
+    clearTimeout(this.silenceTimer);
+    if (!this.silenceMs || this.ended) return;
+    this.silenceTimer = setTimeout(() => this.heardSilence(), this.endDelay(spoken) + this.silenceMs);
+  }
+
+  // The caller speaks, or has started to.
+  callerActive() {
+    clearTimeout(this.silenceTimer);
+    this.silenceTimer = null;
+  }
+
+  heardSilence() {
+    this.silences += 1;
+    if (this.silences > 1) {
+      this.log.info({ callSid: this.callSid }, "caller stayed silent");
+      return this.hangUp(SILENT_GOODBYE_LINE);
+    }
+    this.sayFixed(STILL_THERE_LINE);
+    // The history keeps the order of what was said, so the model hears about it
+    // on the caller's next turn.
+    this.notes.push(`[While the caller was silent, you said: "${STILL_THERE_LINE}"]\n\n`);
+    this.waitForCaller(STILL_THERE_LINE);
+  }
+
+  // Says a fixed line between turns.
+  sayFixed(line) {
+    this.send({ type: "text", token: line, last: true });
+    this.listener?.agentSaid(line);
+  }
+
+  // Ends the call with a fixed goodbye. Nothing the caller says after it starts a turn.
+  hangUp(line) {
+    if (this.ended) return;
+    this.cancelActiveTurn();
+    this.callerActive();
+    this.ended = true;
+    this.sayFixed(line);
+    this.hangUpTimer = setTimeout(() => this.send({ type: "end" }), this.endDelay(line));
   }
 
   // Also keeps the line open if the caller speaks over the goodbye.
@@ -205,7 +286,7 @@ export class CallSession {
     // A caller who says "thanks, bye" over the goodbye stops the hang-up. If the
     // answer to that is only another goodbye, the call still ends.
     this.saidGoodbye = turn.endCall || (this.saidGoodbye && /\bbye\b|goodbye/i.test(turn.spoken) && !turn.spoken.includes("?"));
-    if (!this.saidGoodbye) return;
+    if (!this.saidGoodbye) return this.waitForCaller(turn.spoken);
     this.endTimer = setTimeout(() => this.send({ type: "end" }), this.endDelay(turn.spoken));
   }
 
@@ -243,5 +324,6 @@ export class CallSession {
     turn.spoken += token;
     this.send({ type: "text", token, last: true });
     this.messages.push({ role: "assistant", content: `${spoken} ${line}`.trim() });
+    this.waitForCaller(turn.spoken);
   }
 }

@@ -14,7 +14,9 @@ const LAST_WORDS_MS = 8000;
 // `callerKey` stands for the caller's number, and `earlier` is their last call.
 // If they confirm that it was them, this call carries on from there. Then
 // `onResumed(callSid)` says whether a screen already has the forms.
-export function createCall({ callSid, from, send, anthropic, config, store, log, endDelay, changes = NO_CHANGES, formCode, formOnScreen, callbacks, callerKey = "", earlier = null, onResumed = () => ({}), onForm = () => {}, onSubmitted = () => {} }) {
+//
+// `silenceMs` and `maxCallMs` are the limits of a phone call (see CallSession).
+export function createCall({ callSid, from, send, anthropic, config, store, log, endDelay, silenceMs, maxCallMs, changes = NO_CHANGES, formCode, formOnScreen, callbacks, callerKey = "", earlier = null, onResumed = () => ({}), onForm = () => {}, onSubmitted = () => {} }) {
   let recordId = callSid; // the first call, if the caller rang back: one record for each matter
   let resumed = false;
   let held = earlier ? [] : null; // until we know who is calling, nothing goes on the form that they can see
@@ -46,6 +48,8 @@ export function createCall({ callSid, from, send, anthropic, config, store, log,
     config,
     log,
     endDelay,
+    silenceMs,
+    maxCallMs,
     listener: filler,
     changes,
     formCode,
@@ -166,6 +170,8 @@ export function createCall({ callSid, from, send, anthropic, config, store, log,
       return session.handlePrompt(text);
     },
     handleInterrupt: (heard) => session.handleInterrupt(heard),
+    waitForCaller: (spoken) => session.waitForCaller(spoken),
+    callerActive: () => session.callerActive(),
     formOpened: () => filler.formOpened(),
 
     // The caller typed an answer on the form. It also corrects what a team already has.

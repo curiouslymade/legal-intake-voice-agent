@@ -23,7 +23,9 @@ export function validateTwilioSignature({ authToken, url, params, signature }) {
 // /twiml hands Conversation Relay a short-lived token bound to the call.
 // /ws refuses any connection without a valid one, so nobody can reach the
 // model (and spend the API budget) by connecting to the WebSocket directly.
-export function createWsToken(secret, callSid, { ttlSeconds = 120, now = Date.now() } = {}) {
+export const WS_TOKEN_TTL_SECONDS = 120;
+
+export function createWsToken(secret, callSid, { ttlSeconds = WS_TOKEN_TTL_SECONDS, now = Date.now() } = {}) {
   const expires = Math.floor(now / 1000) + ttlSeconds;
   const payload = `${callSid}.${expires}`;
   const sig = createHmac("sha256", secret).update(payload).digest("base64url");

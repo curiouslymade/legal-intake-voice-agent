@@ -2,6 +2,25 @@
 
 This log has one entry for each session, with the newest entry first. `/project-kit:close-session` writes the entries. `/project-kit:start-session` reads them. Each person adds an entry for each session or merged pull request.
 
+## 20th December 2026: Limits of the phone line, silence and hints
+
+**Done**
+- `/twiml` limits the calls at the same time (`MAX_CALLS`, default 5). Above the limit, Twilio says that all lines are busy and hangs up. Calls that are still connecting count too.
+- Each phone call has a time limit (`MAX_CALL_MINUTES`, default 15). One minute before, the model gets a note to go to the summary. At the limit, the server says a fixed goodbye and ends the call. Matters that are not recorded go to the team from the form.
+- A silent caller hears "Are you still there? Take your time." after `SILENCE_SECONDS` (default 8). After a second silence, the agent says goodbye and ends the call.
+- The TwiML sends speech recognition hints: the firm name and legal words such as ACAS and dilapidations. It also asks for speaker events, so that a caller who is still speaking does not hear the silence prompt.
+- Fixed the 7 tests in `test/live-calls.test.js` that Node.js 22 cancelled. The test now keeps the process alive while it waits for the delay after a wrong code.
+- The suite has 89 tests. They pass on Node.js 22 and Node.js 24.
+
+**Known limits**
+- Conversation Relay does not say when the speech ends. The silence wait uses the same estimate as the goodbye.
+- The documentation does not show the speaker event message. The server accepts it in two forms and logs `info` messages at debug level.
+
+**Next**
+- [ ] On the first real call, set `LOG_LEVEL=debug` and check the speaker event message.
+- [ ] On the first real call, stay silent after a question and check the wait.
+- [ ] Tell the judges each limit in the testing instructions.
+
 ## 16th December 2026: Callback
 
 **Done**

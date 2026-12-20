@@ -52,6 +52,8 @@ test("/twiml returns Conversation Relay TwiML with a call-bound token", async ()
   assert.match(res.body, /ttsProvider="ElevenLabs"/);
   assert.match(res.body, /language="en-GB"/);
   assert.match(res.body, /welcomeGreeting="Hello, you&apos;ve reached the Example Legal intake line/);
+  assert.match(res.body, /hints="Example Legal,ACAS,employment tribunal,/);
+  assert.match(res.body, /events="speaker-events"/);
   await app.close();
 });
 
@@ -96,6 +98,36 @@ test("/ws refuses a setup for a different call than the token", async () => {
   const closed = new Promise((resolve) => ws.on("close", resolve));
   ws.send(JSON.stringify({ type: "setup", callSid: "CA_OTHER" }));
   assert.equal(await closed, 1008);
+  ws.terminate();
+  await app.close();
+});
+
+test("/twiml turns a call away when every line is busy, also before the first call connects", async () => {
+  const app = await newServer(undefined, { maxCalls: 1 });
+  const first = await app.inject(signedTwimlRequest());
+  assert.match(first.body, /<ConversationRelay /);
+
+  const second = await app.inject(signedTwimlRequest({ ...callParams, CallSid: "CA43" }));
+  assert.equal(second.statusCode, 200);
+  assert.match(second.body, /<Say language="en-GB">Sorry, all our lines are busy right now\. Please try again in a few minutes\.<\/Say><Hangup\/>/);
+  assert.doesNotMatch(second.body, /ConversationRelay/);
+  await app.close();
+});
+
+test("a busy line frees up when the call ends", async () => {
+  const app = await newServer(undefined, { maxCalls: 1 });
+  await app.inject(signedTwimlRequest());
+  const ws = await app.injectWS(`/ws?token=${encodeURIComponent(createWsToken(testConfig.wsTokenSecret, "CA42"))}`);
+  ws.send(JSON.stringify({ type: "setup", callSid: "CA42", from: "+15551234567" }));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual((await app.inject({ method: "GET", url: "/health" })).json(), { status: "ok", activeCalls: 1 });
+  assert.match((await app.inject(signedTwimlRequest({ ...callParams, CallSid: "CA43" }))).body, /busy/);
+
+  const [line] = app.websocketServer.clients;
+  const closed = new Promise((resolve) => line.on("close", resolve));
+  line.terminate();
+  await closed;
+  assert.match((await app.inject(signedTwimlRequest({ ...callParams, CallSid: "CA44" }))).body, /<ConversationRelay /);
   ws.terminate();
   await app.close();
 });
